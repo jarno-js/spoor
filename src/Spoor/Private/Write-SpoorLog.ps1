@@ -1,0 +1,92 @@
+﻿function Write-SpoorLog {
+    <#
+    .SYNOPSIS
+        Schrijft een Spoor-logregel naar het logbestand en de console.
+
+    .DESCRIPTION
+        Schrijft elke logregel als één JSON-object per regel (JSON Lines). Dat formaat
+        is machineleesbaar zonder het hele bestand te moeten parsen: elke regel kan
+        apart gelezen en verwerkt worden, wat later nodig is om een tijdlijn op te
+        bouwen en een rapport te genereren uit de logs van meerdere computers.
+
+        Werkt ook als Initialize-SpoorLog nog niet is aangeroepen: er wordt dan enkel
+        naar de console geschreven. Een fout bij het schrijven naar het logbestand
+        (bv. schijf vol, geen schrijfrechten) mag de rest van het script nooit laten
+        crashen; die fout wordt opgevangen en er wordt maximaal één keer per sessie
+        een waarschuwing getoond.
+
+    .PARAMETER Message
+        De te loggen boodschap.
+
+    .PARAMETER Level
+        Het niveau van de logregel. Enkel regels op of boven het ingestelde niveau
+        (Debug < Verbose < Info < Warning < Error) worden effectief geschreven.
+
+    .PARAMETER ComputerName
+        De computer waarop de gebeurtenis plaatsvond. Standaard de lokale computer.
+
+    .PARAMETER Component
+        Het onderdeel van Spoor dat de logregel schrijft, bv. 'Config' of 'Collector:Processes'.
+
+    .EXAMPLE
+        Write-SpoorLog -Message 'Configuratie geladen' -Level Info -Component 'Config'
+
+        Schrijft een informatieve logregel over het laden van de configuratie.
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Message,
+
+        [Parameter()]
+        [ValidateSet('Debug', 'Verbose', 'Info', 'Warning', 'Error')]
+        [string]
+        $Level = 'Info',
+
+        [Parameter()]
+        [string]
+        $ComputerName = $env:COMPUTERNAME,
+
+        [Parameter()]
+        [string]
+        $Component
+    )
+
+    # Volgorde van niveaus, laag naar hoog, om te bepalen of dit bericht de drempel haalt
+    $niveauVolgorde = @('Debug', 'Verbose', 'Info', 'Warning', 'Error')
+    $ingesteldNiveau = $script:SpoorLogState.Level
+    if ($niveauVolgorde.IndexOf($Level) -lt $niveauVolgorde.IndexOf($ingesteldNiveau)) {
+        return
+    }
+
+    if ($script:SpoorLogState.Path) {
+        $logRegel = [PSCustomObject]@{
+            Timestamp    = (Get-Date).ToString('o')
+            Level        = $Level
+            RunId        = $script:SpoorLogState.RunId
+            ComputerName = $ComputerName
+            Component    = $Component
+            Message      = $Message
+        }
+
+        try {
+            ($logRegel | ConvertTo-Json -Compress) | Out-File -FilePath $script:SpoorLogState.Path -Append -Encoding utf8 -ErrorAction Stop
+        } catch {
+            if (-not $script:SpoorLogState.WriteFailureWarned) {
+                Write-Warning "Spoor: kan niet naar het logbestand '$($script:SpoorLogState.Path)' schrijven. Logs verschijnen enkel nog op de console. Foutmelding: $($_.Exception.Message)"
+                $script:SpoorLogState.WriteFailureWarned = $true
+            }
+        }
+    }
+
+    switch ($Level) {
+        'Debug' { Write-Debug -Message $Message }
+        'Verbose' { Write-Verbose -Message $Message }
+        'Info' { Write-Information -MessageData $Message -InformationAction Continue }
+        'Warning' { Write-Warning -Message $Message }
+        'Error' { Write-Error -Message $Message -ErrorAction Continue }
+    }
+}
