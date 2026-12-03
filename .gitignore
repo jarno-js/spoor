@@ -1,0 +1,15 @@
+# Uitvoer van Spoor-runs (bewijspakketten, rapporten) hoort niet in Git
+Output/
+*.log
+*.zip
+
+# De echte configuratie bevat omgevingsspecifieke gegevens (IP's, computernamen);
+# enkel de voorbeeldconfig gaat naar Git
+config/Spoor.config.psd1
+
+# Editorinstellingen zijn persoonlijk, behalve de gedeelde workspace-settings
+.vscode/*
+!.vscode/settings.json
+
+# Testresultaten (Pester, PSScriptAnalyzer) zijn lokale builduitvoer
+TestResults/
