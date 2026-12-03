@@ -1,0 +1,159 @@
+﻿function Test-SpoorConfig {
+    <#
+    .SYNOPSIS
+        Valideert een Spoor-configuratie.
+
+    .DESCRIPTION
+        Controleert een configuratie-hashtable (rechtstreeks via -Config, of ingelezen
+        vanaf schijf via -Path) op alle structurele en inhoudelijke regels die Spoor
+        verwacht. Alle fouten worden verzameld en samen teruggegeven (er wordt niet
+        gestopt bij de eerste fout), zodat een gebruiker in één keer alle problemen
+        in zijn configuratie kan oplossen.
+
+    .PARAMETER Config
+        De configuratie als hashtable, bijvoorbeeld rechtstreeks na Import-PowerShellDataFile.
+
+    .PARAMETER Path
+        Pad naar een .psd1-configuratiebestand dat eerst ingelezen wordt.
+
+    .EXAMPLE
+        Test-SpoorConfig -Path '.\config\Spoor.config.psd1'
+
+        Valideert het configuratiebestand en geeft een object terug met IsValid en Errors.
+
+    .EXAMPLE
+        $resultaat = Test-SpoorConfig -Config $config
+        if (-not $resultaat.IsValid) { $resultaat.Errors }
+
+        Valideert een reeds ingelezen configuratie-hashtable.
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'ByConfig')]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory, ParameterSetName = 'ByConfig')]
+        [ValidateNotNull()]
+        [hashtable]
+        $Config,
+
+        [Parameter(Mandatory, ParameterSetName = 'ByPath')]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Path
+    )
+
+    if ($PSCmdlet.ParameterSetName -eq 'ByPath') {
+        $Config = Import-SpoorConfigFile -Path $Path
+    }
+
+    $fouten = [System.Collections.Generic.List[string]]::new()
+
+    # Verplichte sleutels op het hoogste niveau
+    $verplichteSleutels = @('Environment', 'ManagementHost', 'Computers', 'Collectors', 'Rules', 'Logging', 'Output')
+    foreach ($sleutel in $verplichteSleutels) {
+        if (-not $Config.Contains($sleutel)) {
+            $fouten.Add("De verplichte sleutel '$sleutel' ontbreekt in de configuratie.")
+        }
+    }
+
+    # Environment: moet een bestaande map zijn onder src/Spoor/Environments/.
+    # Bewust NIET hardcoded op 'Workgroup', zodat later toegevoegde omgevingen automatisch ondersteund worden.
+    if ($Config.Contains('Environment')) {
+        $environmentenPath = Join-Path -Path $PSScriptRoot -ChildPath '..\Environments'
+        $beschikbareOmgevingen = @()
+        if (Test-Path -Path $environmentenPath -PathType Container) {
+            $beschikbareOmgevingen = @(Get-ChildItem -Path $environmentenPath -Directory | Select-Object -ExpandProperty Name)
+        }
+        if ($Config.Environment -notin $beschikbareOmgevingen) {
+            $fouten.Add("De omgeving '$($Config.Environment)' bestaat niet. Beschikbare omgevingen: $($beschikbareOmgevingen -join ', ').")
+        }
+    }
+
+    # ManagementHost.IPAddress: moet een geldig IPv4-adres zijn
+    if ($Config.Contains('ManagementHost')) {
+        $managementHost = $Config.ManagementHost
+        if ($null -eq $managementHost -or -not $managementHost.Contains('IPAddress') -or [string]::IsNullOrWhiteSpace($managementHost.IPAddress)) {
+            $fouten.Add("ManagementHost.IPAddress ontbreekt of is leeg.")
+        } elseif (-not (Test-SpoorIPv4Address -Address $managementHost.IPAddress)) {
+            $fouten.Add("ManagementHost.IPAddress ('$($managementHost.IPAddress)') is geen geldig IPv4-adres.")
+        }
+    }
+
+    # Computers: minstens één, geldige NetBIOS-namen, geen duplicaten
+    if ($Config.Contains('Computers')) {
+        $computers = @($Config.Computers)
+        if ($computers.Count -eq 0) {
+            $fouten.Add("Computers moet minstens één computer bevatten.")
+        } else {
+            $gezieneNamen = [System.Collections.Generic.List[string]]::new()
+            foreach ($computer in $computers) {
+                $naam = $computer.Name
+                if ([string]::IsNullOrWhiteSpace($naam)) {
+                    $fouten.Add("Een computer in Computers heeft geen (of een lege) Name.")
+                    continue
+                }
+                if ($naam -notmatch '^[A-Za-z0-9-]{1,15}$') {
+                    $fouten.Add("De computernaam '$naam' is geen geldige NetBIOS-naam (max. 15 tekens, enkel letters, cijfers en koppeltekens toegelaten).")
+                }
+                if ($gezieneNamen -contains $naam) {
+                    $fouten.Add("De computernaam '$naam' komt meermaals voor in Computers.")
+                } else {
+                    $gezieneNamen.Add($naam)
+                }
+            }
+        }
+    }
+
+    # Logging.Level: moet een van de toegelaten niveaus zijn
+    $toegelatenNiveaus = @('Debug', 'Verbose', 'Info', 'Warning', 'Error')
+    if ($Config.Contains('Logging')) {
+        $logging = $Config.Logging
+        if ($null -eq $logging -or -not $logging.Contains('Level') -or $logging.Level -notin $toegelatenNiveaus) {
+            $fouten.Add("Logging.Level moet een van de volgende waarden zijn: $($toegelatenNiveaus -join ', ').")
+        }
+
+        # Logging.RetentionDays: geheel getal van 1 t/m 365
+        if (-not $logging.Contains('RetentionDays')) {
+            $fouten.Add("Logging.RetentionDays ontbreekt.")
+        } else {
+            $retentie = $logging.RetentionDays
+            if ($retentie -isnot [int] -or $retentie -lt 1 -or $retentie -gt 365) {
+                $fouten.Add("Logging.RetentionDays ($retentie) moet een geheel getal zijn tussen 1 en 365.")
+            }
+        }
+    }
+
+    # AllowedPorts (optioneel): alle poorten moeten gehele getallen van 1 t/m 65535 zijn
+    if ($Config.Contains('AllowedPorts') -and $null -ne $Config.AllowedPorts) {
+        $alleOpgegevenPoorten = [System.Collections.Generic.List[object]]::new()
+        if ($Config.AllowedPorts.Contains('Global')) {
+            foreach ($poort in @($Config.AllowedPorts.Global)) { $alleOpgegevenPoorten.Add($poort) }
+        }
+        if ($Config.AllowedPorts.Contains('PerProcess')) {
+            foreach ($proces in $Config.AllowedPorts.PerProcess.Keys) {
+                foreach ($poort in @($Config.AllowedPorts.PerProcess[$proces])) { $alleOpgegevenPoorten.Add($poort) }
+            }
+        }
+        foreach ($poort in $alleOpgegevenPoorten) {
+            if ($poort -isnot [int] -or $poort -lt 1 -or $poort -gt 65535) {
+                $fouten.Add("De poort '$poort' in AllowedPorts is geen geldig poortnummer (1 t/m 65535).")
+            }
+        }
+    }
+
+    # Collectors.Enabled en Rules.Enabled: moeten arrays zijn (leeg toegelaten)
+    if ($Config.Contains('Collectors')) {
+        if (-not $Config.Collectors.Contains('Enabled') -or $Config.Collectors.Enabled -isnot [array]) {
+            $fouten.Add("Collectors.Enabled moet een array zijn (mag leeg zijn).")
+        }
+    }
+    if ($Config.Contains('Rules')) {
+        if (-not $Config.Rules.Contains('Enabled') -or $Config.Rules.Enabled -isnot [array]) {
+            $fouten.Add("Rules.Enabled moet een array zijn (mag leeg zijn).")
+        }
+    }
+
+    return [PSCustomObject]@{
+        IsValid = ($fouten.Count -eq 0)
+        Errors  = $fouten.ToArray()
+    }
+}
