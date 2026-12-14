@@ -12,19 +12,28 @@ $script:SpoorLogState = [PSCustomObject]@{
     WriteFailureWarned = $false
 }
 
-# Environments, Collectors en Rules worden NIET hier geladen. Die mappen krijgen
-# in een later deel een eigen dynamische loader (auto-discovery op basis van de
-# geconfigureerde omgeving en de ingeschakelde collectors/regels). De kern van de
-# module mag geen kennis hebben van specifieke collectors, regels of omgevingen.
+# Collectors en Rules worden NIET hier geladen. Die mappen krijgen in een later deel
+# een eigen dynamische loader (auto-discovery op basis van de ingeschakelde collectors
+# en regels). De kern van de module mag geen kennis hebben van specifieke collectors
+# of regels.
+#
+# Environments/*/ wordt hieronder wél geladen (niet-recursief: de submap Client/ van
+# elke omgeving draait op de doel-pc's en wordt bewust NOOIT door de module ingelezen).
+# Elke omgeving levert functies met een vaste naamgeving (zie Environments/README.md);
+# de kern roept die enkel op via Get-SpoorEnvironmentCommand en kent dus nooit een
+# specifieke omgeving.
 
 $privatePath = Join-Path -Path $PSScriptRoot -ChildPath 'Private'
+$environmentsPath = Join-Path -Path $PSScriptRoot -ChildPath 'Environments'
 $publicPath = Join-Path -Path $PSScriptRoot -ChildPath 'Public'
 
 $privateFiles = Get-ChildItem -Path $privatePath -Filter '*.ps1' -File -ErrorAction SilentlyContinue
+$environmentFiles = Get-ChildItem -Path $environmentsPath -Filter '*.ps1' -File -Recurse -Depth 1 -ErrorAction SilentlyContinue
 $publicFiles = Get-ChildItem -Path $publicPath -Filter '*.ps1' -File -ErrorAction SilentlyContinue
 
-# Private eerst dot-sourcen: publieke functies mogen op private functies steunen
-foreach ($file in @($privateFiles) + @($publicFiles)) {
+# Private eerst dot-sourcen, dan de omgevingen, dan Public: publieke functies mogen
+# op private en omgevingsfuncties steunen.
+foreach ($file in @($privateFiles) + @($environmentFiles) + @($publicFiles)) {
     try {
         . $file.FullName
     } catch {
