@@ -59,6 +59,18 @@ Describe 'Write-SpoorLog' {
         }
     }
 
+    It 'forceert geen -InformationAction op de console; die volgt de normale voorkeur van de aanroeper' {
+        InModuleScope -ModuleName Spoor {
+            Mock -CommandName Write-Information -ParameterFilter { -not $PSBoundParameters.ContainsKey('InformationAction') }
+            $script:SpoorLogState.Path = $null
+            $script:SpoorLogState.Level = 'Info'
+
+            Write-SpoorLog -Message 'Console volgt voorkeur' -Level Info -InformationAction SilentlyContinue
+
+            Should -Invoke -CommandName Write-Information -Times 1 -Exactly
+        }
+    }
+
     It 'crasht niet als het logbestand niet schrijfbaar is' {
         InModuleScope -ModuleName Spoor -Parameters @{ TestDrivePad = $TestDrive } {
             param($TestDrivePad)

@@ -65,13 +65,34 @@
         }
         if ($Config.Environment -notin $beschikbareOmgevingen) {
             $fouten.Add("De omgeving '$($Config.Environment)' bestaat niet. Beschikbare omgevingen: $($beschikbareOmgevingen -join ', ').")
+        } else {
+            # Elke omgeving moet zichzelf beschrijven via een geldig Environment.psd1
+            # (zie Environments/README.md) voor Get-SpoorEnvironmentCommand ermee kan werken.
+            $environmentManifestPad = Join-Path -Path (Join-Path -Path $environmentenPath -ChildPath $Config.Environment) -ChildPath 'Environment.psd1'
+            if (-not (Test-Path -Path $environmentManifestPad -PathType Leaf)) {
+                $fouten.Add("De omgeving '$($Config.Environment)' heeft geen Environment.psd1.")
+            } else {
+                try {
+                    $environmentManifest = Import-PowerShellDataFile -Path $environmentManifestPad -ErrorAction Stop
+                    if (-not $environmentManifest.Contains('Name') -or $environmentManifest.Name -ne $Config.Environment) {
+                        $fouten.Add("Environment.psd1 van de omgeving '$($Config.Environment)' heeft geen (of een verkeerde) Name.")
+                    }
+                } catch {
+                    $fouten.Add("Environment.psd1 van de omgeving '$($Config.Environment)' kon niet gelezen worden: $($_.Exception.Message)")
+                }
+            }
         }
     }
 
-    # ManagementHost.IPAddress: moet een geldig IPv4-adres zijn
+    # ManagementHost.IPAddress: moet een geldig IPv4-adres zijn.
+    # Eerst het type van ManagementHost zelf controleren: met Set-StrictMode crasht
+    # een latere aanroep van .Contains() op bv. een string of een getal, in plaats van
+    # netjes een fout te melden. Bij een verkeerd type worden de subcontroles overgeslagen.
     if ($Config.Contains('ManagementHost')) {
         $managementHost = $Config.ManagementHost
-        if ($null -eq $managementHost -or -not $managementHost.Contains('IPAddress') -or [string]::IsNullOrWhiteSpace($managementHost.IPAddress)) {
+        if ($managementHost -isnot [hashtable]) {
+            $fouten.Add("ManagementHost moet een hashtable zijn (@{ ... }).")
+        } elseif (-not $managementHost.Contains('IPAddress') -or [string]::IsNullOrWhiteSpace($managementHost.IPAddress)) {
             $fouten.Add("ManagementHost.IPAddress ontbreekt of is leeg.")
         } elseif (-not (Test-SpoorIPv4Address -Address $managementHost.IPAddress)) {
             $fouten.Add("ManagementHost.IPAddress ('$($managementHost.IPAddress)') is geen geldig IPv4-adres.")
@@ -107,47 +128,66 @@
     $toegelatenNiveaus = @('Debug', 'Verbose', 'Info', 'Warning', 'Error')
     if ($Config.Contains('Logging')) {
         $logging = $Config.Logging
-        if ($null -eq $logging -or -not $logging.Contains('Level') -or $logging.Level -notin $toegelatenNiveaus) {
-            $fouten.Add("Logging.Level moet een van de volgende waarden zijn: $($toegelatenNiveaus -join ', ').")
-        }
-
-        # Logging.RetentionDays: geheel getal van 1 t/m 365
-        if (-not $logging.Contains('RetentionDays')) {
-            $fouten.Add("Logging.RetentionDays ontbreekt.")
+        if ($logging -isnot [hashtable]) {
+            $fouten.Add("Logging moet een hashtable zijn (@{ ... }).")
         } else {
-            $retentie = $logging.RetentionDays
-            if ($retentie -isnot [int] -or $retentie -lt 1 -or $retentie -gt 365) {
-                $fouten.Add("Logging.RetentionDays ($retentie) moet een geheel getal zijn tussen 1 en 365.")
+            if (-not $logging.Contains('Level') -or $logging.Level -notin $toegelatenNiveaus) {
+                $fouten.Add("Logging.Level moet een van de volgende waarden zijn: $($toegelatenNiveaus -join ', ').")
+            }
+
+            # Logging.RetentionDays: geheel getal van 1 t/m 365
+            if (-not $logging.Contains('RetentionDays')) {
+                $fouten.Add("Logging.RetentionDays ontbreekt.")
+            } else {
+                $retentie = $logging.RetentionDays
+                if ($retentie -isnot [int] -or $retentie -lt 1 -or $retentie -gt 365) {
+                    $fouten.Add("Logging.RetentionDays ($retentie) moet een geheel getal zijn tussen 1 en 365.")
+                }
             }
         }
     }
 
     # AllowedPorts (optioneel): alle poorten moeten gehele getallen van 1 t/m 65535 zijn
     if ($Config.Contains('AllowedPorts') -and $null -ne $Config.AllowedPorts) {
-        $alleOpgegevenPoorten = [System.Collections.Generic.List[object]]::new()
-        if ($Config.AllowedPorts.Contains('Global')) {
-            foreach ($poort in @($Config.AllowedPorts.Global)) { $alleOpgegevenPoorten.Add($poort) }
-        }
-        if ($Config.AllowedPorts.Contains('PerProcess')) {
-            foreach ($proces in $Config.AllowedPorts.PerProcess.Keys) {
-                foreach ($poort in @($Config.AllowedPorts.PerProcess[$proces])) { $alleOpgegevenPoorten.Add($poort) }
+        if ($Config.AllowedPorts -isnot [hashtable]) {
+            $fouten.Add("AllowedPorts moet een hashtable zijn (@{ ... }).")
+        } else {
+            $alleOpgegevenPoorten = [System.Collections.Generic.List[object]]::new()
+            if ($Config.AllowedPorts.Contains('Global')) {
+                foreach ($poort in @($Config.AllowedPorts.Global)) { $alleOpgegevenPoorten.Add($poort) }
+            }
+            if ($Config.AllowedPorts.Contains('PerProcess')) {
+                foreach ($proces in $Config.AllowedPorts.PerProcess.Keys) {
+                    foreach ($poort in @($Config.AllowedPorts.PerProcess[$proces])) { $alleOpgegevenPoorten.Add($poort) }
+                }
+            }
+            foreach ($poort in $alleOpgegevenPoorten) {
+                if ($poort -isnot [int] -or $poort -lt 1 -or $poort -gt 65535) {
+                    $fouten.Add("De poort '$poort' in AllowedPorts is geen geldig poortnummer (1 t/m 65535).")
+                }
             }
         }
-        foreach ($poort in $alleOpgegevenPoorten) {
-            if ($poort -isnot [int] -or $poort -lt 1 -or $poort -gt 65535) {
-                $fouten.Add("De poort '$poort' in AllowedPorts is geen geldig poortnummer (1 t/m 65535).")
-            }
+    }
+
+    # Allowlist (optioneel): enkel het type controleren, de inhoud wordt pas door de analyse gebruikt
+    if ($Config.Contains('Allowlist') -and $null -ne $Config.Allowlist) {
+        if ($Config.Allowlist -isnot [hashtable]) {
+            $fouten.Add("Allowlist moet een hashtable zijn (@{ ... }).")
         }
     }
 
     # Collectors.Enabled en Rules.Enabled: moeten arrays zijn (leeg toegelaten)
     if ($Config.Contains('Collectors')) {
-        if (-not $Config.Collectors.Contains('Enabled') -or $Config.Collectors.Enabled -isnot [array]) {
+        if ($Config.Collectors -isnot [hashtable]) {
+            $fouten.Add("Collectors moet een hashtable zijn (@{ ... }).")
+        } elseif (-not $Config.Collectors.Contains('Enabled') -or $Config.Collectors.Enabled -isnot [array]) {
             $fouten.Add("Collectors.Enabled moet een array zijn (mag leeg zijn).")
         }
     }
     if ($Config.Contains('Rules')) {
-        if (-not $Config.Rules.Contains('Enabled') -or $Config.Rules.Enabled -isnot [array]) {
+        if ($Config.Rules -isnot [hashtable]) {
+            $fouten.Add("Rules moet een hashtable zijn (@{ ... }).")
+        } elseif (-not $Config.Rules.Contains('Enabled') -or $Config.Rules.Enabled -isnot [array]) {
             $fouten.Add("Rules.Enabled moet een array zijn (mag leeg zijn).")
         }
     }

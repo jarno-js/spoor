@@ -95,6 +95,65 @@ Describe 'Test-SpoorConfig' {
         ($resultaat.Errors -join ' ') | Should -Match 'omgeving'
     }
 
+    It 'meldt duidelijk dat Logging een hashtable moet zijn, zonder te crashen' {
+        $config = New-GeldigeTestConfig
+        $config.Logging = 'tekst'
+        { Test-SpoorConfig -Config $config } | Should -Not -Throw
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors | Should -Contain 'Logging moet een hashtable zijn (@{ ... }).'
+    }
+
+    It 'meldt duidelijk dat ManagementHost een hashtable moet zijn, zonder te crashen' {
+        $config = New-GeldigeTestConfig
+        $config.ManagementHost = 5
+        { Test-SpoorConfig -Config $config } | Should -Not -Throw
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors | Should -Contain 'ManagementHost moet een hashtable zijn (@{ ... }).'
+    }
+
+    It 'meldt duidelijk dat Collectors een hashtable moet zijn, zonder te crashen' {
+        $config = New-GeldigeTestConfig
+        $config.Collectors = @('System')
+        { Test-SpoorConfig -Config $config } | Should -Not -Throw
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors | Should -Contain 'Collectors moet een hashtable zijn (@{ ... }).'
+    }
+
+    It 'meldt duidelijk dat Rules een hashtable moet zijn, zonder te crashen' {
+        $config = New-GeldigeTestConfig
+        $config.Rules = 'tekst'
+        { Test-SpoorConfig -Config $config } | Should -Not -Throw
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors | Should -Contain 'Rules moet een hashtable zijn (@{ ... }).'
+    }
+
+    It 'meldt duidelijk dat Allowlist een hashtable moet zijn, zonder te crashen' {
+        $config = New-GeldigeTestConfig
+        $config.Allowlist = 'tekst'
+        { Test-SpoorConfig -Config $config } | Should -Not -Throw
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors | Should -Contain 'Allowlist moet een hashtable zijn (@{ ... }).'
+    }
+
+    It 'meldt duidelijk dat AllowedPorts een hashtable moet zijn, zonder te crashen' {
+        $config = New-GeldigeTestConfig
+        $config.AllowedPorts = 'tekst'
+        { Test-SpoorConfig -Config $config } | Should -Not -Throw
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors | Should -Contain 'AllowedPorts moet een hashtable zijn (@{ ... }).'
+    }
+
+    It 'keurt een geldige omgeving met Environment.psd1 goed (Workgroup)' {
+        $resultaat = Test-SpoorConfig -Config (New-GeldigeTestConfig)
+        $resultaat.IsValid | Should -Be $true
+    }
+
     It 'meldt alle fouten tegelijk bij meerdere problemen' {
         $config = New-GeldigeTestConfig
         $config.ManagementHost.IPAddress = 'ongeldig'
@@ -103,5 +162,35 @@ Describe 'Test-SpoorConfig' {
         $resultaat = Test-SpoorConfig -Config $config
         $resultaat.IsValid | Should -Be $false
         $resultaat.Errors.Count | Should -BeGreaterOrEqual 3
+    }
+}
+
+Describe 'Test-SpoorConfig - Environment.psd1' {
+    BeforeAll {
+        $script:FakeEnvironmentPath = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Environments\TestFakeOmgeving'
+        New-Item -ItemType Directory -Path $script:FakeEnvironmentPath -Force | Out-Null
+    }
+
+    AfterAll {
+        Remove-Item -Path $script:FakeEnvironmentPath -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'meldt een ontbrekend Environment.psd1' {
+        $config = New-GeldigeTestConfig
+        $config.Environment = 'TestFakeOmgeving'
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        ($resultaat.Errors -join ' ') | Should -Match 'heeft geen Environment.psd1'
+    }
+
+    It 'meldt een Environment.psd1 waarvan Name niet overeenkomt met de mapnaam' {
+        '@{ Name = ''AndereNaam''; Description = ''test''; Version = ''0.1.0'' }' |
+            Set-Content -Path (Join-Path -Path $script:FakeEnvironmentPath -ChildPath 'Environment.psd1')
+
+        $config = New-GeldigeTestConfig
+        $config.Environment = 'TestFakeOmgeving'
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        ($resultaat.Errors -join ' ') | Should -Match 'verkeerde\) Name'
     }
 }

@@ -15,12 +15,21 @@
         crashen; die fout wordt opgevangen en er wordt maximaal één keer per sessie
         een waarschuwing getoond.
 
+        Het ingestelde niveau filtert enkel wat naar het LOGBESTAND geschreven wordt.
+        Op de console gelden gewoon de normale PowerShell-voorkeuren: Debug en Verbose
+        worden altijd via Write-Debug/Write-Verbose aangeroepen en PowerShell beslist
+        zelf (via -Debug/-Verbose of $DebugPreference/$VerbosePreference) of ze
+        zichtbaar zijn; Info gaat via Write-Information zonder een opgelegde
+        -InformationAction (de publieke functies die Info-berichten moeten tonen,
+        zetten daarvoor zelf $InformationPreference).
+
     .PARAMETER Message
         De te loggen boodschap.
 
     .PARAMETER Level
         Het niveau van de logregel. Enkel regels op of boven het ingestelde niveau
-        (Debug < Verbose < Info < Warning < Error) worden effectief geschreven.
+        (Debug < Verbose < Info < Warning < Error) worden effectief naar het
+        logbestand geschreven; de console volgt de normale PowerShell-voorkeuren.
 
     .PARAMETER ComputerName
         De computer waarop de gebeurtenis plaatsvond. Standaard de lokale computer.
@@ -55,14 +64,14 @@
         $Component
     )
 
-    # Volgorde van niveaus, laag naar hoog, om te bepalen of dit bericht de drempel haalt
+    # Volgorde van niveaus, laag naar hoog, om te bepalen of dit bericht de drempel
+    # voor het LOGBESTAND haalt. De console volgt hieronder altijd de gewone
+    # PowerShell-voorkeuren, ongeacht dit niveau.
     $niveauVolgorde = @('Debug', 'Verbose', 'Info', 'Warning', 'Error')
     $ingesteldNiveau = $script:SpoorLogState.Level
-    if ($niveauVolgorde.IndexOf($Level) -lt $niveauVolgorde.IndexOf($ingesteldNiveau)) {
-        return
-    }
+    $haaltBestandsdrempel = $niveauVolgorde.IndexOf($Level) -ge $niveauVolgorde.IndexOf($ingesteldNiveau)
 
-    if ($script:SpoorLogState.Path) {
+    if ($haaltBestandsdrempel -and $script:SpoorLogState.Path) {
         $logRegel = [PSCustomObject]@{
             Timestamp    = (Get-Date).ToString('o')
             Level        = $Level
@@ -82,10 +91,13 @@
         }
     }
 
+    # Console: altijd aanroepen, ongeacht het ingestelde niveau. PowerShell zelf
+    # beslist via de preference-variabelen (en -Debug/-Verbose/-InformationAction
+    # van de aanroeper) of het bericht effectief zichtbaar wordt.
     switch ($Level) {
         'Debug' { Write-Debug -Message $Message }
         'Verbose' { Write-Verbose -Message $Message }
-        'Info' { Write-Information -MessageData $Message -InformationAction Continue }
+        'Info' { Write-Information -MessageData $Message }
         'Warning' { Write-Warning -Message $Message }
         'Error' { Write-Error -Message $Message -ErrorAction Continue }
     }
