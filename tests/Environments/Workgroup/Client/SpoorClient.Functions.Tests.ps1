@@ -176,11 +176,12 @@ Describe 'Set-SpoorClientFirewall' {
 }
 
 Describe 'New-SpoorClientCertificate' {
-    It 'hergebruikt een geldig bestaand certificaat in plaats van een nieuwe aan te maken' {
+    It 'hergebruikt een geldig bestaand certificaat met de juiste Subject, in plaats van een nieuwe aan te maken' {
         $computerNaam = $env:COMPUTERNAME
         $bestaandCertificaat = [PSCustomObject]@{
             FriendlyName = 'Spoor WinRM'
             NotAfter     = (Get-Date).AddYears(1)
+            Subject      = "CN=$computerNaam"
             DnsNameList  = [PSCustomObject]@{ Unicode = $computerNaam }
         }
         Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { $bestaandCertificaat }
@@ -192,7 +193,24 @@ Describe 'New-SpoorClientCertificate' {
         Should -Invoke -CommandName New-SelfSignedCertificate -Times 0
     }
 
-    It 'maakt een nieuw certificaat aan met de computernaam en IP-adressen in de Subject Alternative Name' {
+    It 'hergebruikt een oud certificaat ZONDER de juiste Subject niet' {
+        $computerNaam = $env:COMPUTERNAME
+        $certificaatZonderSubject = [PSCustomObject]@{
+            FriendlyName = 'Spoor WinRM'
+            NotAfter     = (Get-Date).AddYears(1)
+            Subject      = ''
+            DnsNameList  = [PSCustomObject]@{ Unicode = $computerNaam }
+        }
+        Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { $certificaatZonderSubject }
+        Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.1.50') }
+        Mock -CommandName New-SelfSignedCertificate -MockWith { [System.Security.Cryptography.X509Certificates.X509Certificate2]::new() }
+
+        New-SpoorClientCertificate -Confirm:$false | Out-Null
+
+        Should -Invoke -CommandName New-SelfSignedCertificate -Times 1 -Exactly
+    }
+
+    It 'maakt een nieuw certificaat aan met de juiste Subject en de computernaam/IP-adressen in de Subject Alternative Name' {
         Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { @() }
         Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.1.50') }
         Mock -CommandName New-SelfSignedCertificate -MockWith { [System.Security.Cryptography.X509Certificates.X509Certificate2]::new() }
@@ -202,9 +220,30 @@ Describe 'New-SpoorClientCertificate' {
         $computerNaam = $env:COMPUTERNAME
         Should -Invoke -CommandName New-SelfSignedCertificate -Times 1 -Exactly -ParameterFilter {
             $Type -eq 'SSLServerAuthentication' -and
+            $Subject -eq "CN=$computerNaam" -and
             $FriendlyName -eq 'Spoor WinRM' -and
             ($TextExtension -join '') -like "*DNS=$computerNaam*" -and
             ($TextExtension -join '') -like '*IPAddress=192.168.1.50*'
+        }
+    }
+}
+
+Describe 'Set-SpoorClientWinRM' {
+    BeforeEach {
+        Mock -CommandName Enable-PSRemoting
+        Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'WSMan:\localhost\Listener' } -MockWith { @() }
+        Mock -CommandName New-Item -ParameterFilter { $Path -eq 'WSMan:\localhost\Listener' }
+        Mock -CommandName Get-NetFirewallRule -ParameterFilter { $Name -eq 'WINRM-HTTP-In-TCP*' } -MockWith { @() }
+    }
+
+    It 'maakt de HTTPS-listener met -HostName gelijk aan de computernaam' {
+        Set-SpoorClientWinRM -CertificateThumbprint 'ABC123' -Confirm:$false
+
+        Should -Invoke -CommandName New-Item -Times 1 -Exactly -ParameterFilter {
+            $Path -eq 'WSMan:\localhost\Listener' -and
+            $Transport -eq 'HTTPS' -and
+            $HostName -eq $env:COMPUTERNAME -and
+            $CertificateThumbPrint -eq 'ABC123'
         }
     }
 }

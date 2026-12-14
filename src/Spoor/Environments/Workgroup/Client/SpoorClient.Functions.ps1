@@ -418,12 +418,15 @@ function New-SpoorClientCertificate {
 
     .DESCRIPTION
         Zoekt in Cert:\LocalMachine\My naar een geldig certificaat met FriendlyName
-        'Spoor WinRM' (minstens nog 30 dagen geldig, en met de huidige computernaam in de
-        Subject Alternative Name). Is er geen bruikbaar certificaat, dan wordt een nieuw
-        self-signed certificaat gemaakt met een Subject Alternative Name die zowel de
-        computernaam (DNS) als elk huidig IPv4-adres bevat (behalve loopback en APIPA):
-        zo kan de beheer-pc achteraf verbinden met deze pc op naam ÉN op IP-adres, en
-        klopt het certificaat in beide gevallen met waarnaar verbonden wordt.
+        'Spoor WinRM' (minstens nog 30 dagen geldig, Subject 'CN=<computernaam>', en met
+        de huidige computernaam in de Subject Alternative Name). Is er geen bruikbaar
+        certificaat, dan wordt een nieuw self-signed certificaat gemaakt met diezelfde
+        Subject en een Subject Alternative Name die zowel de computernaam (DNS) als elk
+        huidig IPv4-adres bevat (behalve loopback en APIPA): zo kan de beheer-pc achteraf
+        verbinden met deze pc op naam ÉN op IP-adres, en klopt het certificaat in beide
+        gevallen met waarnaar verbonden wordt. De Subject is ook nodig omdat Set-SpoorClientWinRM
+        de WinRM-listener aanmaakt met -HostName <computernaam>, en WinRM die HostName
+        vergelijkt met de CN van het certificaat.
 
     .EXAMPLE
         New-SpoorClientCertificate
@@ -441,6 +444,7 @@ function New-SpoorClientCertificate {
         Where-Object {
             $_.FriendlyName -eq $friendlyName -and
             $_.NotAfter -ge (Get-Date).AddDays(30) -and
+            $_.Subject -eq "CN=$computerNaam" -and
             $_.DnsNameList.Unicode -contains $computerNaam
         } |
         Sort-Object -Property NotAfter -Descending |
@@ -458,8 +462,12 @@ function New-SpoorClientCertificate {
     $sanTekst = '2.5.29.17={text}' + ($sanOnderdelen -join '&')
 
     if ($PSCmdlet.ShouldProcess('Cert:\LocalMachine\My', "Nieuw WinRM-certificaat '$friendlyName' aanmaken")) {
+        # Zonder -Subject weigert New-SelfSignedCertificate (of WinRM de listener), en
+        # WinRM vergelijkt de HostName van de listener met de CN van het certificaat
+        # (zie Set-SpoorClientWinRM): die twee moeten dus overeenkomen.
         $certificaatParameters = @{
             Type              = 'SSLServerAuthentication'
+            Subject           = "CN=$computerNaam"
             FriendlyName      = $friendlyName
             CertStoreLocation = 'Cert:\LocalMachine\My'
             KeyExportPolicy   = 'NonExportable'
@@ -485,6 +493,9 @@ function Set-SpoorClientWinRM {
         UITSLUITEND HTTPS, zodat er geen onversleuteld WinRM-verkeer mogelijk blijft.
         Maakt vervolgens een nieuwe HTTPS-listener met het meegegeven certificaat (een
         eventuele oudere HTTPS-listener wordt eerst verwijderd, zodat dit idempotent is).
+        De listener krijgt -HostName <computernaam> mee: WinRM vergelijkt die HostName met
+        de CN van het certificaat (zie New-SpoorClientCertificate) om te bepalen of het
+        certificaat bij de listener past. Zonder -HostName weigert WinRM het certificaat.
 
         Schakelt ook de ingebouwde firewallregels voor de HTTP-listener uit, op basis van
         de (taalonafhankelijke) Name 'WINRM-HTTP-In-TCP*' in plaats van de DisplayName
@@ -527,7 +538,7 @@ function Set-SpoorClientWinRM {
     }
 
     if ($PSCmdlet.ShouldProcess('WSMan:\localhost\Listener', 'Nieuwe HTTPS-listener aanmaken')) {
-        New-Item -Path 'WSMan:\localhost\Listener' -Transport HTTPS -Address '*' -CertificateThumbPrint $CertificateThumbprint -Force | Out-Null
+        New-Item -Path 'WSMan:\localhost\Listener' -Transport HTTPS -Address '*' -HostName $env:COMPUTERNAME -CertificateThumbPrint $CertificateThumbprint -Force | Out-Null
     }
 
     $httpFirewallRegels = Get-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -ErrorAction SilentlyContinue
