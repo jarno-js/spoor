@@ -2,7 +2,7 @@ BeforeAll {
     $script:ManifestPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psd1'
     $script:ModulePath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psm1'
     $script:SrcPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src'
-    $script:VerwachteFuncties = @('Get-SpoorConfig', 'Test-SpoorConfig')
+    $script:VerwachteFuncties = @('Get-SpoorConfig', 'New-SpoorClientPackage', 'Test-SpoorConfig')
 
     Import-Module -Name $script:ModulePath -Force
 }
@@ -29,7 +29,7 @@ Describe 'Spoor-modulemanifest' {
 }
 
 Describe 'Comment-based help' {
-    It 'heeft volledige help voor <_>' -ForEach @('Get-SpoorConfig', 'Test-SpoorConfig') {
+    It 'heeft volledige help voor <_>' -ForEach @('Get-SpoorConfig', 'New-SpoorClientPackage', 'Test-SpoorConfig') {
         $help = Get-Help -Name $_ -ErrorAction Stop
         $help.Synopsis | Should -Not -BeNullOrEmpty
         $help.Description | Should -Not -BeNullOrEmpty
