@@ -1,0 +1,271 @@
+BeforeAll {
+    # Dit bestand draait standalone op de doel-pc (geen Spoor-module), dus wordt het
+    # hier ook gewoon dot-gesourced in plaats van via Import-Module.
+    $script:FunctiesPad = Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\..\src\Spoor\Environments\Workgroup\Client\SpoorClient.Functions.ps1'
+    . $script:FunctiesPad
+
+    # Cmdlets die hier niet bestaan (bv. op een niet-Windows testagent) krijgen een lege
+    # stub, zodat Pester ze hieronder kan mocken zonder "command not found"-fouten. Op
+    # deze pc bestaan ze wel degelijk (Windows), maar GEEN ENKELE test hieronder mag ze
+    # echt aanroepen: alles wat het systeem zou kunnen wijzigen, wordt gemockt.
+    $script:TeMockenCmdlets = @(
+        'New-LocalUser', 'Set-LocalUser', 'Get-LocalUser', 'Get-LocalGroup', 'Get-LocalGroupMember',
+        'Add-LocalGroupMember', 'Remove-LocalUser',
+        'New-NetFirewallRule', 'Get-NetFirewallRule', 'Remove-NetFirewallRule', 'Disable-NetFirewallRule',
+        'New-SelfSignedCertificate', 'Export-Certificate', 'Protect-CmsMessage',
+        'Enable-PSRemoting', 'Get-NetIPAddress'
+    )
+    foreach ($cmdletNaam in $script:TeMockenCmdlets) {
+        if (-not (Get-Command -Name $cmdletNaam -ErrorAction SilentlyContinue)) {
+            New-Item -Path "function:script:$cmdletNaam" -Value { } -Force | Out-Null
+        }
+    }
+
+    function New-TestCertificaat {
+        <#
+        .SYNOPSIS
+            Bouwt een volledig in-memory X509Certificate2 op, zonder enige certificaatopslag
+            (Cert:\CurrentUser\My of Cert:\LocalMachine\My) aan te raken.
+        #>
+        $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+        $aanvraag = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+            'CN=SpoorTest', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        return $aanvraag.CreateSelfSigned([datetimeoffset]::UtcNow.AddDays(-1), [datetimeoffset]::UtcNow.AddYears(1))
+    }
+}
+
+Describe 'New-SpoorClientPassword' {
+    It 'genereert een wachtwoord van 24 tekens' {
+        (New-SpoorClientPassword).Length | Should -Be 24
+    }
+
+    It 'bevat minstens één hoofdletter, kleine letter, cijfer en speciaal teken' {
+        $wachtwoord = New-SpoorClientPassword
+        $wachtwoord | Should -Match '[A-Z]'
+        $wachtwoord | Should -Match '[a-z]'
+        $wachtwoord | Should -Match '[0-9]'
+        $wachtwoord | Should -Match '[^A-Za-z0-9]'
+    }
+
+    It 'geeft bij twee aanroepen een verschillend wachtwoord terug' {
+        $eerste = New-SpoorClientPassword
+        $tweede = New-SpoorClientPassword
+        $eerste | Should -Not -Be $tweede
+    }
+}
+
+Describe 'Set-SpoorClientAccount' {
+    It 'maakt een nieuw account aan en voegt het toe aan Administrators via de SID, niet via de naam' {
+        Mock -CommandName Get-LocalUser -MockWith { $null }
+        Mock -CommandName New-LocalUser
+        Mock -CommandName Get-LocalGroup -MockWith { [PSCustomObject]@{ Name = 'Administrators'; SID = 'S-1-5-32-544' } }
+        Mock -CommandName Get-LocalGroupMember -MockWith { throw 'geen lid' }
+        Mock -CommandName Add-LocalGroupMember
+
+        $securePassword = ConvertTo-SecureString -String 'Test-Wachtwoord-123!' -AsPlainText -Force
+        Set-SpoorClientAccount -Password $securePassword -Confirm:$false | Out-Null
+
+        Should -Invoke -CommandName New-LocalUser -Times 1 -Exactly -ParameterFilter { $Name -eq 'spoor-admin' }
+        Should -Invoke -CommandName Get-LocalGroup -Times 1 -Exactly -ParameterFilter { $SID -eq 'S-1-5-32-544' }
+        Should -Invoke -CommandName Add-LocalGroupMember -Times 1 -Exactly -ParameterFilter {
+            ($Member | ForEach-Object { $_.Name }) -contains 'spoor-admin'
+        }
+    }
+
+    It 'wijzigt het wachtwoord niet als het account al bestaat en -ResetPassword niet is opgegeven' {
+        Mock -CommandName Get-LocalUser -MockWith { [PSCustomObject]@{ Name = 'spoor-admin' } }
+        Mock -CommandName New-LocalUser
+        Mock -CommandName Set-LocalUser
+        Mock -CommandName Get-LocalGroup -MockWith { [PSCustomObject]@{ Name = 'Administrators'; SID = 'S-1-5-32-544' } }
+        Mock -CommandName Get-LocalGroupMember -MockWith { [PSCustomObject]@{ Name = 'spoor-admin' } }
+        Mock -CommandName Add-LocalGroupMember
+
+        $resultaat = Set-SpoorClientAccount -Password $null -Confirm:$false -WarningAction SilentlyContinue
+
+        Should -Invoke -CommandName New-LocalUser -Times 0
+        Should -Invoke -CommandName Set-LocalUser -Times 0
+        $resultaat.WachtwoordGewijzigd | Should -Be $false
+    }
+
+    It 'reset het wachtwoord van een bestaand account wanneer -ResetPassword is opgegeven' {
+        Mock -CommandName Get-LocalUser -MockWith { [PSCustomObject]@{ Name = 'spoor-admin' } }
+        Mock -CommandName Set-LocalUser
+        Mock -CommandName Get-LocalGroup -MockWith { [PSCustomObject]@{ Name = 'Administrators'; SID = 'S-1-5-32-544' } }
+        Mock -CommandName Get-LocalGroupMember -MockWith { [PSCustomObject]@{ Name = 'spoor-admin' } }
+        Mock -CommandName Add-LocalGroupMember
+
+        $securePassword = ConvertTo-SecureString -String 'Nieuw-Wachtwoord-456!' -AsPlainText -Force
+        $resultaat = Set-SpoorClientAccount -Password $securePassword -ResetPassword -Confirm:$false
+
+        Should -Invoke -CommandName Set-LocalUser -Times 1 -Exactly
+        $resultaat.WachtwoordGewijzigd | Should -Be $true
+    }
+}
+
+Describe 'Set-SpoorClientTokenPolicy' {
+    BeforeEach {
+        # Enkel registeroproepen naar de Spoor/policy-sleutels worden gemockt; andere
+        # Test-Path/New-Item-aanroepen (bv. op TestDrive) blijven gewoon echt werken.
+        Mock -CommandName Test-Path -ParameterFilter { $Path -like 'HKLM:*' } -MockWith { $false }
+        Mock -CommandName New-Item -ParameterFilter { $Path -like 'HKLM:*' }
+        Mock -CommandName New-ItemProperty -ParameterFilter { $Path -like 'HKLM:*' }
+    }
+
+    It 'bewaart de oorspronkelijke waarde als de sleutel al bestond' {
+        Mock -CommandName Get-ItemProperty -ParameterFilter { $Name -eq 'LocalAccountTokenFilterPolicy' } -MockWith {
+            [PSCustomObject]@{ LocalAccountTokenFilterPolicy = 0 }
+        }
+        Mock -CommandName Get-ItemProperty -ParameterFilter { $Name -eq 'PreviousLocalAccountTokenFilterPolicy' } -MockWith { $null }
+
+        Set-SpoorClientTokenPolicy -Confirm:$false
+
+        Should -Invoke -CommandName New-ItemProperty -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'PreviousLocalAccountTokenFilterPolicy' -and $Value -eq '0'
+        }
+        Should -Invoke -CommandName New-ItemProperty -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'LocalAccountTokenFilterPolicy' -and $Value -eq 1
+        }
+    }
+
+    It "bewaart 'BestondNiet' als de sleutel nog niet bestond" {
+        Mock -CommandName Get-ItemProperty -ParameterFilter { $Name -eq 'LocalAccountTokenFilterPolicy' } -MockWith { $null }
+        Mock -CommandName Get-ItemProperty -ParameterFilter { $Name -eq 'PreviousLocalAccountTokenFilterPolicy' } -MockWith { $null }
+
+        Set-SpoorClientTokenPolicy -Confirm:$false
+
+        Should -Invoke -CommandName New-ItemProperty -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'PreviousLocalAccountTokenFilterPolicy' -and $Value -eq 'BestondNiet'
+        }
+    }
+
+    It 'bewaart niets opnieuw als er al een bewaarde waarde is (tweede uitvoering, idempotent)' {
+        Mock -CommandName Get-ItemProperty -ParameterFilter { $Name -eq 'LocalAccountTokenFilterPolicy' } -MockWith {
+            [PSCustomObject]@{ LocalAccountTokenFilterPolicy = 1 }
+        }
+        Mock -CommandName Get-ItemProperty -ParameterFilter { $Name -eq 'PreviousLocalAccountTokenFilterPolicy' } -MockWith {
+            [PSCustomObject]@{ PreviousLocalAccountTokenFilterPolicy = 'BestondNiet' }
+        }
+
+        Set-SpoorClientTokenPolicy -Confirm:$false
+
+        Should -Invoke -CommandName New-ItemProperty -Times 0 -ParameterFilter { $Name -eq 'PreviousLocalAccountTokenFilterPolicy' }
+    }
+}
+
+Describe 'Set-SpoorClientFirewall' {
+    It 'maakt de firewallregel met het juiste RemoteAddress en poort 5986' {
+        Mock -CommandName Get-NetFirewallRule -MockWith { @() }
+        Mock -CommandName New-NetFirewallRule
+
+        Set-SpoorClientFirewall -ManagementHostIP '192.168.1.10' -Confirm:$false
+
+        Should -Invoke -CommandName New-NetFirewallRule -Times 1 -Exactly -ParameterFilter {
+            $RemoteAddress -eq '192.168.1.10' -and $LocalPort -eq 5986 -and $Group -eq 'Spoor'
+        }
+    }
+
+    It 'verwijdert een bestaande Spoor-firewallregel voor er een nieuwe gemaakt wordt' {
+        Mock -CommandName Get-NetFirewallRule -MockWith { [PSCustomObject]@{ Name = 'Spoor-WinRM-HTTPS-In' } }
+        Mock -CommandName Remove-NetFirewallRule
+        Mock -CommandName New-NetFirewallRule
+
+        Set-SpoorClientFirewall -ManagementHostIP '192.168.1.10' -Confirm:$false
+
+        Should -Invoke -CommandName Remove-NetFirewallRule -Times 1 -Exactly
+    }
+}
+
+Describe 'New-SpoorClientCertificate' {
+    It 'hergebruikt een geldig bestaand certificaat in plaats van een nieuwe aan te maken' {
+        $computerNaam = $env:COMPUTERNAME
+        $bestaandCertificaat = [PSCustomObject]@{
+            FriendlyName = 'Spoor WinRM'
+            NotAfter     = (Get-Date).AddYears(1)
+            DnsNameList  = [PSCustomObject]@{ Unicode = $computerNaam }
+        }
+        Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { $bestaandCertificaat }
+        Mock -CommandName New-SelfSignedCertificate
+
+        $resultaat = New-SpoorClientCertificate -Confirm:$false
+
+        $resultaat | Should -Be $bestaandCertificaat
+        Should -Invoke -CommandName New-SelfSignedCertificate -Times 0
+    }
+
+    It 'maakt een nieuw certificaat aan met de computernaam en IP-adressen in de Subject Alternative Name' {
+        Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { @() }
+        Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.1.50') }
+        Mock -CommandName New-SelfSignedCertificate -MockWith { [System.Security.Cryptography.X509Certificates.X509Certificate2]::new() }
+
+        New-SpoorClientCertificate -Confirm:$false | Out-Null
+
+        $computerNaam = $env:COMPUTERNAME
+        Should -Invoke -CommandName New-SelfSignedCertificate -Times 1 -Exactly -ParameterFilter {
+            $Type -eq 'SSLServerAuthentication' -and
+            $FriendlyName -eq 'Spoor WinRM' -and
+            ($TextExtension -join '') -like "*DNS=$computerNaam*" -and
+            ($TextExtension -join '') -like '*IPAddress=192.168.1.50*'
+        }
+    }
+}
+
+Describe 'Export-SpoorClientRegistration' {
+    BeforeEach {
+        $script:RegistratiesPad = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path $script:RegistratiesPad -Force | Out-Null
+        $script:ManagementCerPad = Join-Path -Path $TestDrive -ChildPath 'management.cer'
+        'placeholder' | Set-Content -Path $script:ManagementCerPad
+
+        Mock -CommandName Export-Certificate
+        Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.1.50') }
+    }
+
+    It 'versleutelt het wachtwoord met Protect-CmsMessage en zet het NOOIT onversleuteld in client-info.json' {
+        $geheimWachtwoord = 'Dit-Is-Het-Geheime-Wachtwoord-987!'
+        $securePassword = ConvertTo-SecureString -String $geheimWachtwoord -AsPlainText -Force
+        $ontvangenProtectInvoer = $null
+        Mock -CommandName Protect-CmsMessage -MockWith { $script:OntvangenProtectInvoer = $Content }
+
+        $winrmCertificaat = New-TestCertificaat
+        $stappen = @([PSCustomObject]@{ Naam = 'Test'; Status = 'OK'; Melding = '' })
+
+        Export-SpoorClientRegistration -RegistrationsPath $script:RegistratiesPad -ManagementCertificatePath $script:ManagementCerPad `
+            -WinRMCertificate $winrmCertificaat -Password $securePassword -Port 5986 -Prerequisite $null -Steps $stappen -Confirm:$false
+
+        $doelMap = Join-Path -Path $script:RegistratiesPad -ChildPath $env:COMPUTERNAME
+        $clientInfoPad = Join-Path -Path $doelMap -ChildPath 'client-info.json'
+        Test-Path -Path $clientInfoPad | Should -Be $true
+
+        $clientInfoTekst = Get-Content -Path $clientInfoPad -Raw
+        $clientInfoTekst | Should -Not -Match ([regex]::Escape($geheimWachtwoord))
+
+        # Protect-CmsMessage moet wél het wachtwoord ontvangen hebben: dat is net het
+        # versleutelingskanaal (naar credential.cms), niet een lek.
+        $script:OntvangenProtectInvoer | Should -Match ([regex]::Escape($geheimWachtwoord))
+    }
+
+    It 'schrijft geen credential.cms als er geen wachtwoord is (bv. account bestond al zonder -ResetPassword)' {
+        Mock -CommandName Protect-CmsMessage
+
+        $stappen = @([PSCustomObject]@{ Naam = 'Test'; Status = 'OK'; Melding = '' })
+        Export-SpoorClientRegistration -RegistrationsPath $script:RegistratiesPad -ManagementCertificatePath $script:ManagementCerPad `
+            -WinRMCertificate $null -Password $null -Port 5986 -Prerequisite $null -Steps $stappen -Confirm:$false
+
+        Should -Invoke -CommandName Protect-CmsMessage -Times 0
+
+        $doelMap = Join-Path -Path $script:RegistratiesPad -ChildPath $env:COMPUTERNAME
+        Test-Path -Path (Join-Path -Path $doelMap -ChildPath 'credential.cms') | Should -Be $false
+        Test-Path -Path (Join-Path -Path $doelMap -ChildPath 'client-info.json') | Should -Be $true
+    }
+
+    It 'wijzigt niets bij gebruik van -WhatIf' {
+        $securePassword = ConvertTo-SecureString -String 'Zou-Niet-Mogen-Verschijnen' -AsPlainText -Force
+        $stappen = @([PSCustomObject]@{ Naam = 'Test'; Status = 'OK'; Melding = '' })
+
+        Export-SpoorClientRegistration -RegistrationsPath $script:RegistratiesPad -ManagementCertificatePath $script:ManagementCerPad `
+            -WinRMCertificate $null -Password $securePassword -Port 5986 -Prerequisite $null -Steps $stappen -WhatIf
+
+        $doelMap = Join-Path -Path $script:RegistratiesPad -ChildPath $env:COMPUTERNAME
+        Test-Path -Path $doelMap | Should -Be $false
+    }
+}

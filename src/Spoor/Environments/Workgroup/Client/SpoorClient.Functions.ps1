@@ -270,7 +270,8 @@ function Set-SpoorClientAccount {
     )
 
     $accountNaam = 'spoor-admin'
-    $beschrijving = 'Spoor incident response - niet verwijderen zonder Uninstall-SpoorClient uit te voeren.'
+    # New-LocalUser staat voor -Description maximaal 48 tekens toe
+    $beschrijving = 'Spoor IR-account (zie Uninstall-SpoorClient)'
     $wachtwoordGewijzigd = $false
 
     $bestaandAccount = Get-LocalUser -Name $accountNaam -ErrorAction SilentlyContinue
