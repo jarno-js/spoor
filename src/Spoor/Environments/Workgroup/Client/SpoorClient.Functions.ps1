@@ -623,6 +623,14 @@ function Export-SpoorClientRegistration {
         is, moet er toch nog een client-info.json met de beschikbare gegevens en de
         foutmelding geschreven kunnen worden.
 
+        Als er een wachtwoord is, maar Protect-CmsMessage faalt (bv. management.cer is
+        beschadigd of ontbreekt), is dat GEEN waarschuwing: het account spoor-admin
+        bestaat dan al (met een nieuw wachtwoord), maar dat wachtwoord staat nergens
+        bewaard, dus is de onboarding van deze pc stuk zonder dat iemand dat zou merken.
+        client-info.json wordt daarom EERST geschreven (met een extra stap 'Credential
+        versleutelen' op status 'Fout'), en pas DAARNA gooit deze functie een terminating
+        error, zodat Initialize-SpoorClient.ps1 stopt in plaats van "Klaar." te melden.
+
     .PARAMETER RegistrationsPath
         Pad naar de Registrations-map uit het clientpakket.
 
@@ -706,6 +714,14 @@ function Export-SpoorClientRegistration {
         }
     }
 
+    # Lokale kopie van de stappen, zodat we hieronder zelf een stap 'Credential
+    # versleutelen' kunnen toevoegen voor client-info.json, zonder de lijst van de
+    # aanroeper (Initialize-SpoorClient.ps1) te wijzigen.
+    $stappenVoorClientInfo = New-Object -TypeName 'System.Collections.Generic.List[PSCustomObject]'
+    foreach ($stap in $Steps) { $stappenVoorClientInfo.Add($stap) }
+
+    $credentialVersleutelingsFout = $null
+
     if ($null -ne $Password) {
         $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password)
         try {
@@ -722,8 +738,13 @@ function Export-SpoorClientRegistration {
             try {
                 $credentialPad = Join-Path -Path $doelMap -ChildPath 'credential.cms'
                 $credentialJson | Protect-CmsMessage -To $ManagementCertificatePath -OutFile $credentialPad
+                $stappenVoorClientInfo.Add([PSCustomObject]@{ Naam = 'Credential versleutelen'; Status = 'OK'; Melding = '' })
             } catch {
-                Write-Warning "Spoor: credential.cms kon niet versleuteld weggeschreven worden: $($_.Exception.Message)"
+                # GEEN waarschuwing: het account spoor-admin bestaat dan met een wachtwoord
+                # dat nergens bewaard staat. Dat moet de onboarding laten stoppen (zie
+                # hieronder), niet enkel een melding tonen die genegeerd kan worden.
+                $credentialVersleutelingsFout = $_.Exception.Message
+                $stappenVoorClientInfo.Add([PSCustomObject]@{ Naam = 'Credential versleutelen'; Status = 'Fout'; Melding = $credentialVersleutelingsFout })
             }
         } finally {
             [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
@@ -756,9 +777,14 @@ function Export-SpoorClientRegistration {
         CertificateNotAfter    = $certNotAfter
         Port                   = $Port
         Timestamp              = (Get-Date).ToString('o')
-        Steps                  = $Steps
+        Steps                  = $stappenVoorClientInfo.ToArray()
     }
 
     $clientInfoPad = Join-Path -Path $doelMap -ChildPath 'client-info.json'
     ($clientInfo | ConvertTo-Json -Depth 5) | Set-Content -Path $clientInfoPad -Encoding utf8
+
+    # client-info.json staat hierboven al op schijf: pas NU mag deze functie stoppen.
+    if ($null -ne $credentialVersleutelingsFout) {
+        throw "Spoor: credential.cms kon niet versleuteld worden: $credentialVersleutelingsFout. Het account spoor-admin bestaat wel, maar zijn wachtwoord is nergens bewaard. Los het probleem op en voer Initialize-SpoorClient.ps1 opnieuw uit met -ResetPassword."
+    }
 }

@@ -281,6 +281,36 @@ Describe 'Export-SpoorClientRegistration' {
         # Protect-CmsMessage moet wél het wachtwoord ontvangen hebben: dat is net het
         # versleutelingskanaal (naar credential.cms), niet een lek.
         $script:OntvangenProtectInvoer | Should -Match ([regex]::Escape($geheimWachtwoord))
+
+        $clientInfo = $clientInfoTekst | ConvertFrom-Json
+        $versleutelStap = $clientInfo.Steps | Where-Object { $_.Naam -eq 'Credential versleutelen' }
+        $versleutelStap.Status | Should -Be 'OK'
+    }
+
+    It 'gooit een terminating error met -ResetPassword erin als Protect-CmsMessage faalt, maar schrijft client-info.json toch' {
+        $geheimWachtwoord = 'Dit-Mag-Nergens-Onversleuteld-Staan-321!'
+        $securePassword = ConvertTo-SecureString -String $geheimWachtwoord -AsPlainText -Force
+        Mock -CommandName Protect-CmsMessage -MockWith { throw 'management.cer is ongeldig' }
+
+        $winrmCertificaat = New-TestCertificaat
+        $stappen = @([PSCustomObject]@{ Naam = 'Test'; Status = 'OK'; Melding = '' })
+
+        { Export-SpoorClientRegistration -RegistrationsPath $script:RegistratiesPad -ManagementCertificatePath $script:ManagementCerPad `
+                -WinRMCertificate $winrmCertificaat -Password $securePassword -Port 5986 -Prerequisite $null -Steps $stappen -Confirm:$false -ErrorAction Stop } |
+            Should -Throw -ExpectedMessage '*-ResetPassword*'
+
+        $doelMap = Join-Path -Path $script:RegistratiesPad -ChildPath $env:COMPUTERNAME
+        $clientInfoPad = Join-Path -Path $doelMap -ChildPath 'client-info.json'
+        Test-Path -Path $clientInfoPad | Should -Be $true
+
+        $clientInfoTekst = Get-Content -Path $clientInfoPad -Raw
+        $clientInfoTekst | Should -Not -Match ([regex]::Escape($geheimWachtwoord))
+
+        $clientInfo = Get-Content -Path $clientInfoPad -Raw | ConvertFrom-Json
+        $versleutelStap = $clientInfo.Steps | Where-Object { $_.Naam -eq 'Credential versleutelen' }
+        $versleutelStap.Status | Should -Be 'Fout'
+
+        Test-Path -Path (Join-Path -Path $doelMap -ChildPath 'credential.cms') | Should -Be $false
     }
 
     It 'schrijft geen credential.cms als er geen wachtwoord is (bv. account bestond al zonder -ResetPassword)' {

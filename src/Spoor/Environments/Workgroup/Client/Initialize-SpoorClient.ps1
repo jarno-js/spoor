@@ -157,13 +157,14 @@ try {
     } finally {
         # ALTIJD uitvoeren, ook als een vorige stap gefaald is: de beheer-pc moet kunnen
         # zien wat er wél gelukt is en wat niet, via client-info.json en het logbestand.
-        try {
+        # Deze stap verschijnt zelf ook in het stappenoverzicht (OK/Fout). Faalt ze (bv.
+        # de credential kon niet versleuteld worden), dan gooit Invoke-SpoorClientStep
+        # door: dat vervangt een eventuele eerdere fout en stopt het script alsnog met
+        # DEZE foutmelding, in plaats van verderop "Klaar." te melden.
+        Invoke-SpoorClientStep -Naam 'Registratiegegevens wegschrijven' -Actie {
             Export-SpoorClientRegistration -RegistrationsPath $registratiesPath -ManagementCertificatePath $managementCerPad `
                 -WinRMCertificate $script:WinrmCertificaat -Password $script:SecureWachtwoord -Port $settings.Port `
                 -Prerequisite $script:Prereq -Steps $script:Stappen -Confirm:$false
-            Write-SpoorClientLog -Message 'Registratiegegevens weggeschreven.' -Level Info -LogPath $logPad
-        } catch {
-            Write-SpoorClientLog -Message "Wegschrijven van registratiegegevens mislukt: $($_.Exception.Message)" -Level Error -LogPath $logPad
         }
     }
 } catch {
