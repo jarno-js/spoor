@@ -11,9 +11,12 @@
     LocalAccountTokenFilterPolicy terug naar de waarde van vóór de onboarding (of
     verwijdert de waarde helemaal als die er voordien niet was).
 
-    PowerShell Remoting zelf (Enable-PSRemoting) wordt NIET uitgeschakeld: andere
-    software op deze pc maakt er mogelijk ook gebruik van. Het einde van dit script
-    legt uit hoe dat wél kan (Disable-PSRemoting).
+    Spoor verwijderde bij de installatie de HTTP-listener en schakelde de ingebouwde
+    firewallregels 'WINRM-HTTP-In-TCP*' uit. Deze Uninstall maakt die regels bewust NIET
+    opnieuw actief (veiligere standaard: geen listener betekent dat er na deze Uninstall
+    geen enkele WinRM-luisteraar meer actief is). Het einde van dit script legt uit hoe
+    je het standaard-remoting van Windows terugzet (Enable-PSRemoting) of volledig
+    uitschakelt (Disable-PSRemoting).
 
     Dit script draait standalone op de doel-pc, in Windows PowerShell 5.1.
 
@@ -146,7 +149,20 @@ try {
     Add-SpoorUninstallResult -Naam 'Registersleutel HKLM:\SOFTWARE\Spoor' -Status 'Fout' -Melding $_.Exception.Message
 }
 
+# 7. Standaard WinRM HTTP-firewallregels: bewust NIET opnieuw inschakelen
+try {
+    $httpFirewallRegels = @(Get-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -ErrorAction SilentlyContinue)
+    if ($httpFirewallRegels.Count -gt 0) {
+        Add-SpoorUninstallResult -Naam 'Firewallregels WinRM HTTP (ingebouwd)' -Status 'Overgeslagen' -Melding 'Blijven uitgeschakeld (veiligere standaard). Voer Enable-PSRemoting -Force uit om ze terug in te schakelen.'
+    } else {
+        Add-SpoorUninstallResult -Naam 'Firewallregels WinRM HTTP (ingebouwd)' -Status 'Overgeslagen' -Melding 'Niet gevonden op deze pc.'
+    }
+} catch {
+    Add-SpoorUninstallResult -Naam 'Firewallregels WinRM HTTP (ingebouwd)' -Status 'Fout' -Melding $_.Exception.Message
+}
+
 $resultaten | Format-Table -AutoSize | Out-String | Write-Information -InformationAction Continue
 Write-Information '' -InformationAction Continue
-Write-Information 'PowerShell Remoting zelf (Enable-PSRemoting) is NIET uitgeschakeld: andere software op deze pc gebruikt dat mogelijk ook.' -InformationAction Continue
-Write-Information 'Wil je dat ook volledig uitschakelen, voer dan apart uit: Disable-PSRemoting -Force' -InformationAction Continue
+Write-Information 'PowerShell Remoting heeft nu geen listener meer (Spoor verwijderde de HTTP-listener bij de installatie).' -InformationAction Continue
+Write-Information 'Wil je het standaard-remoting van Windows terug, voer dan uit: Enable-PSRemoting -Force' -InformationAction Continue
+Write-Information 'Wil je het volledig uit, voer dan uit: Disable-PSRemoting -Force' -InformationAction Continue
