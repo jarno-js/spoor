@@ -1,0 +1,94 @@
+﻿function New-SpoorWorkgroupSession {
+    <#
+    .SYNOPSIS
+        Opent een PowerShell-sessie via HTTPS naar één of meerdere doel-pc's.
+
+    .DESCRIPTION
+        Haalt per pc de credential uit de kluis en de poort en IP-adressen uit de registratie,
+        en opent een sessie op naam (of op IP-adres als de naam niet gevonden wordt). Een pc
+        die niet lukt, geeft een niet-stoppende fout met een duidelijke melding, zodat de
+        andere pc's gewoon doorgaan.
+
+    .PARAMETER Config
+        De Spoor-configuratie (hashtable), bv. via Get-SpoorConfig.
+
+    .PARAMETER ComputerName
+        Eén of meerdere namen van geregistreerde doel-pc's.
+
+    .PARAMETER TimeoutSeconds
+        Hoe lang er maximaal gewacht wordt, voor het openen en per bewerking. Standaard 15.
+
+    .EXAMPLE
+        New-SpoorWorkgroupSession -Config $config -ComputerName 'PC-01', 'PC-02'
+
+        Geeft de geopende PSSession-objecten terug.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Management.Automation.Runspaces.PSSession])]
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Een sessie openen wijzigt niets blijvend, net zoals New-PSSession zelf geen -WhatIf kent.')]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNull()]
+        [hashtable]
+        $Config,
+
+        [Parameter(Mandatory)]
+        [ValidatePattern('^[A-Za-z0-9-]{1,15}$')]
+        [string[]]
+        $ComputerName,
+
+        [Parameter()]
+        [ValidateRange(1, 3600)]
+        [int]
+        $TimeoutSeconds = 15
+    )
+
+    $component = 'Environment:Workgroup'
+    $kluisNaam = Get-SpoorWorkgroupVaultName -Config $Config
+
+    foreach ($naam in $ComputerName) {
+        $credential = $null
+        try {
+            $registratie = Get-SpoorWorkgroupClientRegistration -Config $Config -ComputerName $naam
+            if ($null -eq $registratie -or -not (Test-SpoorWorkgroupSecret -VaultName $kluisNaam -ComputerName $naam)) {
+                throw "$naam is niet geregistreerd, voer Register-SpoorClient uit."
+            }
+            $credential = Get-Secret -Name "Spoor-$naam" -Vault $kluisNaam -ErrorAction Stop
+
+            $milliseconden = $TimeoutSeconds * 1000
+            # NOOIT -SkipCACheck of -SkipCNCheck toevoegen, ook niet "om even te testen".
+            # HTTPS doet twee dingen: versleutelen EN bewijzen met wie je praat. -SkipCACheck
+            # aanvaardt een certificaat van eender wie, -SkipCNCheck een certificaat van een
+            # andere pc. Een aanvaller in het netwerk kan zich dan voordoen als de doel-pc: de
+            # verbinding is nog versleuteld, maar met de aanvaller, die zo de aanmelding van een
+            # admin-account te pakken krijgt en valse resultaten kan teruggeven.
+            # Een certificaatfout los je op door de pc opnieuw te registreren.
+            $sessieParameters = @{
+                ComputerName  = Resolve-SpoorWorkgroupAddress -ComputerName $naam -IPv4Address @($registratie.IPv4Addresses)
+                Port          = [int]$registratie.Port
+                UseSSL        = $true
+                Credential    = $credential
+                SessionOption = New-PSSessionOption -OpenTimeout $milliseconden -OperationTimeout $milliseconden
+                ErrorAction   = 'Stop'
+            }
+
+            try {
+                $sessie = New-PSSession @sessieParameters
+            } catch {
+                # De technische details gaan naar het logbestand, de gebruiker krijgt de vertaling
+                Write-SpoorLog -Message "Technische fout bij verbinden met ${naam}: $($_.FullyQualifiedErrorId) - $($_.Exception.Message)" -Level Verbose -ComputerName $naam -Component $component
+                throw (ConvertTo-SpoorWorkgroupConnectionError -ErrorRecord $_ -ComputerName $naam)
+            }
+
+            Write-SpoorLog -Message "Sessie met $naam geopend via $($sessieParameters.ComputerName):$($sessieParameters.Port)." -Level Info -ComputerName $naam -Component $component
+            $sessie
+        } catch {
+            $melding = $_.Exception.Message
+            # Enkel naar het logbestand: Write-Error hieronder toont de melding al op de console
+            Write-SpoorLog -Message $melding -Level Warning -ComputerName $naam -Component $component -WarningAction SilentlyContinue
+            Write-Error -Message $melding -TargetObject $naam -Category ConnectionError
+        } finally {
+            $credential = $null
+        }
+    }
+}

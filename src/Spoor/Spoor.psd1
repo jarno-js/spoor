@@ -13,7 +13,11 @@
     FunctionsToExport     = @(
         'Get-SpoorConfig',
         'New-SpoorClientPackage',
-        'Test-SpoorConfig'
+        'New-SpoorSession',
+        'Register-SpoorClient',
+        'Test-SpoorConfig',
+        'Test-SpoorConnection',
+        'Unregister-SpoorClient'
     )
     CmdletsToExport       = @()
     VariablesToExport     = @()

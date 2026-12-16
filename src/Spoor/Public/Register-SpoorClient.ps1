@@ -84,9 +84,9 @@
     if ($ComputerName) {
         $parameters.ComputerName = $ComputerName
     }
-    $resultaten = @(& $registratieCommand @parameters)
+    $resultaten = & $registratieCommand @parameters
 
-    if ($resultaten.Count -gt 0) {
+    if (@($resultaten).Count -gt 0) {
         $resultaten | Format-Table -Property ComputerName, Status, Message -AutoSize -Wrap | Out-String | Write-Information
     }
 
@@ -97,5 +97,5 @@
         Test-SpoorConnection -ConfigPath $ConfigPath -ComputerName $geregistreerd | Out-Null
     }
 
-    return $resultaten
+    $resultaten
 }
