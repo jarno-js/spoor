@@ -43,6 +43,13 @@ src/Spoor/Collectors/<Naam>/
 | `DefaultOptions` | Optioneel. ALLE opties die de collector kent, met hun standaardwaarde. |
 | `ReportProperties` | Optioneel. Welke eigenschappen het rapport als kolommen toont, in deze volgorde. Standaard de eerste 8. |
 | `ReportMaxRows` | Optioneel. Hoeveel rijen het rapport maximaal toont. Standaard 50. Het JSON-bestand bevat altijd alles. |
+| `RequiredTools` | Optioneel. Externe programma's waar de collector niet zonder kan. Ontbreekt er een, dan krijgt de collector de status `Overgeslagen`. |
+| `OptionalTools` | Optioneel. Externe programma's die de collector gebruikt als ze er zijn. |
+| `SkipToolsWhen` | Optioneel. `@{ Optie = waarde }`: heeft een optie deze waarde, dan zijn de tools niet nodig en worden ze niet gekopieerd. |
+| `BaselineKeyProperty` | Optioneel. De eigenschap die een item uniek en stabiel benoemt. Enkel collectors met dit veld worden met een baseline vergeleken. |
+| `BaselineCompareProperties` | Optioneel. Welke eigenschappen een wijziging betekenen. |
+| `BaselineSourceProperty` | Optioneel. De eigenschap die zegt met welke methode een item verzameld is. Verschilt die tussen de baseline en nu, dan wordt er niet vergeleken. |
+
 Een collector met een fout in zijn metadata of script wordt met een waarschuwing
 overgeslagen; de andere blijven werken.
 
@@ -66,6 +73,24 @@ vluchtig bewijs ondertussen verdwijnen, en ook het verzamelen zelf start process
 Opties in de configuratie (`Collectors.Options.<Naam>`) overschrijven per sleutel de
 `DefaultOptions`. Een optie die niet in `DefaultOptions` staat, is een fout in de
 configuratie: zo valt een tikfout op in plaats van stilzwijgend genegeerd te worden.
+
+### Externe tools
+
+Vraagt een collector een tool, dan zoekt Spoor die in `Tools.Path` (zie `Install-SpoorTool`) en
+controleert de handtekening van Microsoft. Op een doel-pc komt de tool in een tijdelijke map
+`%TEMP%\Spoor-<RunId>`, die daarna altijd weer verwijderd wordt. De collector vindt het pad in
+`$Options.ToolPaths['tool.exe']` (leeg als de tool er niet is). Zet eventuele tijdelijke
+uitvoer in dezelfde map. In het resultaat staat bij `ToolsUsed` de naam, hash en versie.
+
+Een bestand kopiëren is een kleine wijziging aan het bewijs. Vraag dus enkel een tool als ze
+echt iets toevoegt.
+
+### Vergelijken met een baseline
+
+- Kies een sleutel die na een herstart dezelfde blijft (dus geen proces-id).
+- Neem in `BaselineCompareProperties` geen tijdstippen op die vanzelf veranderen, zoals de
+  laatste aanmelding: dan is alles altijd "gewijzigd" en valt het echte verschil niet meer op.
+- Voor sporen die voortdurend veranderen (processen) heeft een baseline geen zin.
 
 ## Collect.ps1
 
@@ -103,4 +128,6 @@ allerlaatste in het script: Spoor vergelijkt ze met het moment waarop de collect
 | Id | Naam | Order | Admin | Verzamelt |
 |----|------|-------|-------|-----------|
 | C1 | `Processes` | 10 | ja | Draaiende processen met ouder, command line, eigenaar, hash en handtekening |
+| C2 | `Autostarts` | 30 | ja | Alles wat automatisch start: diensten, taken, Run-sleutels, Startup (met Autoruns nog veel meer) |
+| C3 | `Accounts` | 40 | nee | Lokale accounts en de leden van lokale groepen |
 | C6 | `System` | 90 | nee | Windows-versie, hardware, opstarttijd, tijdzone en klok |

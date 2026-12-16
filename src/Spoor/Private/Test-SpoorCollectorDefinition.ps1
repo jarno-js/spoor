@@ -97,6 +97,22 @@
         $fouten.Add('SkipToolsWhen moet een hashtable zijn (@{ Optie = waarde }).')
     }
 
+    foreach ($veld in @('BaselineKeyProperty', 'BaselineSourceProperty')) {
+        if ($Definition.Contains($veld) -and ($Definition[$veld] -isnot [string] -or [string]::IsNullOrWhiteSpace($Definition[$veld]))) {
+            $fouten.Add("$veld moet de naam van een eigenschap zijn.")
+        }
+    }
+    if ($Definition.Contains('BaselineCompareProperties')) {
+        $ongeldig = @($Definition.BaselineCompareProperties | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) })
+        if (@($Definition.BaselineCompareProperties).Count -eq 0 -or $ongeldig.Count -gt 0) {
+            $fouten.Add('BaselineCompareProperties moet een lijst met namen van eigenschappen zijn.')
+        }
+    }
+    # Zonder sleutel zou de rest stilzwijgend genegeerd worden
+    if (-not $Definition.Contains('BaselineKeyProperty') -and ($Definition.Contains('BaselineCompareProperties') -or $Definition.Contains('BaselineSourceProperty'))) {
+        $fouten.Add('BaselineCompareProperties en BaselineSourceProperty werken enkel samen met BaselineKeyProperty.')
+    }
+
     $scriptPad = Join-Path -Path $Path -ChildPath 'Collect.ps1'
     if (-not (Test-Path -LiteralPath $scriptPad -PathType Leaf)) {
         $fouten.Add('Collect.ps1 ontbreekt.')

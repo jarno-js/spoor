@@ -68,32 +68,44 @@
                 $rapportRijen = $metadata.ReportMaxRows
             }
 
-            $tools = @{ RequiredTools = @(); OptionalTools = @(); SkipToolsWhen = @{} }
-            foreach ($veld in @($tools.Keys)) {
+            # Optionele velden met hun standaardwaarde. Zonder BaselineKeyProperty wordt een
+            # collector nooit met een baseline vergeleken.
+            $optioneel = @{
+                RequiredTools             = @()
+                OptionalTools             = @()
+                SkipToolsWhen             = @{}
+                BaselineKeyProperty       = $null
+                BaselineCompareProperties = @()
+                BaselineSourceProperty    = $null
+            }
+            foreach ($veld in @($optioneel.Keys)) {
                 if ($metadata.Contains($veld)) {
-                    $tools[$veld] = $metadata[$veld]
+                    $optioneel[$veld] = $metadata[$veld]
                 }
             }
 
             $collectors.Add([PSCustomObject]@{
-                    Id               = $metadata.Id
-                    Name             = $metadata.Name
-                    DisplayName      = $metadata.DisplayName
-                    Description      = $metadata.Description
-                    Order            = $metadata.Order
-                    RequiresAdmin    = $metadata.RequiresAdmin
-                    Version          = $metadata.Version
-                    DefaultOptions   = $standaardOpties
-                    ReportProperties = $rapportKolommen
-                    ReportMaxRows    = $rapportRijen
-                    RequiredTools    = @($tools.RequiredTools)
-                    OptionalTools    = @($tools.OptionalTools)
-                    SkipToolsWhen    = $tools.SkipToolsWhen
+                    Id                        = $metadata.Id
+                    Name                      = $metadata.Name
+                    DisplayName               = $metadata.DisplayName
+                    Description               = $metadata.Description
+                    Order                     = $metadata.Order
+                    RequiresAdmin             = $metadata.RequiresAdmin
+                    Version                   = $metadata.Version
+                    DefaultOptions            = $standaardOpties
+                    ReportProperties          = $rapportKolommen
+                    ReportMaxRows             = $rapportRijen
+                    RequiredTools             = @($optioneel.RequiredTools)
+                    OptionalTools             = @($optioneel.OptionalTools)
+                    SkipToolsWhen             = $optioneel.SkipToolsWhen
+                    BaselineKeyProperty       = $optioneel.BaselineKeyProperty
+                    BaselineCompareProperties = @($optioneel.BaselineCompareProperties)
+                    BaselineSourceProperty    = $optioneel.BaselineSourceProperty
                     # Van tekst naar scriptblock, en niet dot-sourcen: het script mag hier nog
                     # niet uitgevoerd worden. Invoke-Command stuurt later de tekst van dit
                     # scriptblock naar de doel-pc, waar het bestand zelf niet bestaat.
-                    ScriptBlock      = [scriptblock]::Create((Get-Content -LiteralPath (Join-Path -Path $map.FullName -ChildPath 'Collect.ps1') -Raw))
-                    Path             = $map.FullName
+                    ScriptBlock               = [scriptblock]::Create((Get-Content -LiteralPath (Join-Path -Path $map.FullName -ChildPath 'Collect.ps1') -Raw))
+                    Path                      = $map.FullName
                 })
         } catch {
             Write-SpoorLog -Message "Collector '$($map.Name)' wordt overgeslagen: $($_.Exception.Message)" -Level Warning -Component "Collector:$($map.Name)"
