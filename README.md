@@ -13,7 +13,8 @@ Het project is strikt modulair opgebouwd:
   `src/Spoor/Environments/README.md` voor het contract waaraan een omgeving moet voldoen.
   De omgeving `Workgroup` (pc's zonder domein) bevat ook een submap `Client/` met
   standalone scripts voor de eenmalige onboarding van een doel-pc (zie hieronder).
-- **Collectors** (`src/Spoor/Collectors/`): één bestand per collector.
+- **Collectors** (`src/Spoor/Collectors/`): één map per collector, automatisch ontdekt. Zie
+  [Collectors/README.md](src/Spoor/Collectors/README.md) om er zelf een toe te voegen.
 - **Regels** (`src/Spoor/Rules/`): één bestand per detectieregel.
 
 ## Vereisten
@@ -104,15 +105,50 @@ Verbindingen lopen altijd via HTTPS met een volledige certificaatcontrole. Spoor
 nooit `-SkipCACheck` of `-SkipCNCheck`: daarmee zou een aanvaller zich als een doel-pc
 kunnen voordoen.
 
+## Sporen verzamelen
+
+```powershell
+# Alle pc's uit de configuratie, met alle ingeschakelde collectors
+Invoke-SpoorCollection
+
+# Eén pc, of enkel bepaalde collectors
+Invoke-SpoorCollection -ComputerName 'PC-01'
+Invoke-SpoorCollection -ComputerName 'PC-01' -Collector 'Processes'
+
+# Op deze pc zelf, zonder remoting (PowerShell 7 als administrator)
+$run = Invoke-SpoorCollection -Local
+Get-ChildItem $run.Path -Recurse
+```
+
+De doel-pc's moeten eerst geregistreerd zijn (zie hierboven). De resultaten:
+
+```
+<Output.Path>\Collections\<datum-tijd>_<run>\
+└── PC-01\
+    ├── C1-Processes.json   # per collector: wie, waar, wanneer, status en de gegevens (Data)
+    ├── C6-System.json
+    └── collection.json     # overzicht van deze pc, met de klokafwijking
+```
+
+Spoor verzamelt het meest vluchtige spoor eerst. Een pc die niet bereikbaar is of een
+collector die faalt, houdt de rest niet tegen. Welke collectors draaien en met welke opties,
+staat in de configuratie (`Collectors.Enabled` en `Collectors.Options`). Alle beschikbare
+collectors staan in [Collectors/README.md](src/Spoor/Collectors/README.md).
+
+**Let op:** command lines kunnen wachtwoorden bevatten. Behandel `Collections\` als vertrouwelijk.
+
 ## Tests draaien
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Invoke-SpoorTests.ps1
+
+# Ook de integratietests: voeren de collectors echt uit op deze pc (enkele minuten)
+pwsh -NoProfile -File .\scripts\Invoke-SpoorTests.ps1 -IncludeIntegration
 ```
 
 Dit draait PSScriptAnalyzer op `src/` en daarna alle Pester-tests in `tests/`, en geeft
 een samenvatting. Het script sluit af met exitcode 1 zodra er iets faalt. De scripts in
-`Environments/Workgroup/Client/` worden daarnaast ook nog apart gecontroleerd op
+`Environments/Workgroup/Client/` en de collectors worden daarnaast ook nog apart gecontroleerd op
 compatibiliteit met Windows PowerShell 5.1 Desktop (`PSScriptAnalyzerSettings.Client.psd1`),
 omdat die standalone op de doel-pc draaien, los van de PowerShell 7.2 van de module zelf.
 
@@ -121,3 +157,4 @@ omdat die standalone op de doel-pc draaien, los van de PowerShell 7.2 van de mod
 Deel 1 – fundament: klaar.
 Deel 2 – omgevingscontract + client-installatie: klaar.
 Deel 3 – registratie + verbinding: klaar (branch deel-3, nog te testen op VM's).
+Deel 4 – collector-systeem + C1, C6: klaar (branch deel-4).
