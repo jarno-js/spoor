@@ -160,6 +160,22 @@
         }
     }
 
+    # Connection (optioneel): de timeouts
+    if ($Config.Contains('Connection')) {
+        if ($Config.Connection -isnot [hashtable]) {
+            $fouten.Add("Connection moet een hashtable zijn (@{ ... }).")
+        } else {
+            foreach ($sleutel in @('OpenTimeoutSeconds', 'OperationTimeoutSeconds')) {
+                if ($Config.Connection.Contains($sleutel)) {
+                    $waarde = $Config.Connection[$sleutel]
+                    if ($waarde -isnot [int] -or $waarde -lt 1 -or $waarde -gt 3600) {
+                        $fouten.Add("Connection.$sleutel ($waarde) moet een geheel getal zijn tussen 1 en 3600.")
+                    }
+                }
+            }
+        }
+    }
+
     # Secrets (optioneel): als de sleutel er staat, moet de kluisnaam bruikbaar zijn.
     # Wildcards e.d. zijn niet toegelaten, omdat de SecretManagement-cmdlets die uitvouwen.
     if ($Config.Contains('Secrets')) {

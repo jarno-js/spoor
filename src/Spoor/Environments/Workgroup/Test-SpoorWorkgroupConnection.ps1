@@ -92,7 +92,9 @@
                 throw "Poort $poort op $naam ($adres) is niet bereikbaar. Staat de pc aan, zit hij in hetzelfde netwerk, en laat de firewallregel op die pc het juiste IP-adres van de beheer-pc toe?"
             }
 
-            $sessie = New-SpoorWorkgroupSession -Config $Config -ComputerName $naam -ErrorAction Stop
+            # Hier ook een korte timeout per bewerking: de controle hieronder is klein, dus een pc
+            # die daar lang over doet, heeft een probleem dat de test net moet tonen.
+            $sessie = New-SpoorWorkgroupSession -Config $Config -ComputerName $naam -OperationTimeoutSeconds 15 -ErrorAction Stop
             $gegevens = Invoke-Command -Session $sessie -ScriptBlock $controle -ErrorAction Stop
 
             $resultaat.SessionOk = $true

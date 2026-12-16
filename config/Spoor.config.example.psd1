@@ -57,6 +57,12 @@
         Path = '.\Output'
     }
 
+    # Optioneel: hoe lang Spoor wacht op een doel-pc, in seconden (1 t/m 3600).
+    Connection     = @{
+        OpenTimeoutSeconds      = 15   # Openen van de sessie: kort, zodat een pc die uit staat snel opgegeven wordt
+        OperationTimeoutSeconds = 600  # Een bewerking in de sessie: lang, want een collector mag minuten duren
+    }
+
     # Optioneel: de SecretManagement-kluis waarin de wachtwoorden van de doel-pc's versleuteld
     # bewaard worden. Hier staat enkel de NAAM van de kluis, nooit een wachtwoord.
     Secrets        = @{

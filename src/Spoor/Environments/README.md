@@ -77,7 +77,7 @@ De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie kr
 | `InitializeVault` | `Initialize-Spoor<Naam>Vault`   | geen                                                        | naam van de kluis |
 | `Register`        | `Register-Spoor<Naam>Client`    | `-RegistrationPath`, `-ComputerName`, `-KeepCredentialFile` | per pc: ComputerName, Status, Message |
 | `Unregister`      | `Unregister-Spoor<Naam>Client`  | `-ComputerName`                                             | niets |
-| `NewSession`      | `New-Spoor<Naam>Session`        | `-ComputerName`, `-TimeoutSeconds`                          | de PSSession-objecten |
+| `NewSession`      | `New-Spoor<Naam>Session`        | `-ComputerName`, `-OpenTimeoutSeconds`, `-OperationTimeoutSeconds` | de PSSession-objecten |
 | `TestConnection`  | `Test-Spoor<Naam>Connection`    | `-ComputerName`                                             | per pc: ComputerName, PortOpen, SessionOk, RemoteComputerName, Edition, PSVersion, IsAdmin, Status, Message |
 
 ## Waar registraties bewaard worden

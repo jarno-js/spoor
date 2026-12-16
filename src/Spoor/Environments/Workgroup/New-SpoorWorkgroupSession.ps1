@@ -15,8 +15,13 @@
     .PARAMETER ComputerName
         Eén of meerdere namen van geregistreerde doel-pc's.
 
-    .PARAMETER TimeoutSeconds
-        Hoe lang er maximaal gewacht wordt, voor het openen en per bewerking. Standaard 15.
+    .PARAMETER OpenTimeoutSeconds
+        Hoe lang er maximaal gewacht wordt op het openen van de sessie. Zonder deze parameter
+        geldt Connection.OpenTimeoutSeconds uit de configuratie, en anders 15.
+
+    .PARAMETER OperationTimeoutSeconds
+        Hoe lang een bewerking in de sessie maximaal mag duren. Zonder deze parameter geldt
+        Connection.OperationTimeoutSeconds uit de configuratie, en anders 600.
 
     .EXAMPLE
         New-SpoorWorkgroupSession -Config $config -ComputerName 'PC-01', 'PC-02'
@@ -40,8 +45,26 @@
         [Parameter()]
         [ValidateRange(1, 3600)]
         [int]
-        $TimeoutSeconds = 15
+        $OpenTimeoutSeconds = 15,
+
+        [Parameter()]
+        [ValidateRange(1, 3600)]
+        [int]
+        $OperationTimeoutSeconds = 600
     )
+
+    # WAAROM twee timeouts? Openen moet snel falen: een pc die uit staat, zou anders het hele
+    # onderzoek ophouden. Verzamelen mag net lang duren: honderden programma's hashen kost
+    # tijd, en met dezelfde korte timeout zou een goed werkende collector afgebroken worden.
+    # Een expliciete parameter gaat voor op de configuratie.
+    if ($Config.Contains('Connection')) {
+        if (-not $PSBoundParameters.ContainsKey('OpenTimeoutSeconds') -and $Config.Connection.Contains('OpenTimeoutSeconds')) {
+            $OpenTimeoutSeconds = $Config.Connection.OpenTimeoutSeconds
+        }
+        if (-not $PSBoundParameters.ContainsKey('OperationTimeoutSeconds') -and $Config.Connection.Contains('OperationTimeoutSeconds')) {
+            $OperationTimeoutSeconds = $Config.Connection.OperationTimeoutSeconds
+        }
+    }
 
     $component = 'Environment:Workgroup'
     $kluisNaam = Get-SpoorWorkgroupVaultName -Config $Config
@@ -55,7 +78,6 @@
             }
             $credential = Get-Secret -Name "Spoor-$naam" -Vault $kluisNaam -ErrorAction Stop
 
-            $milliseconden = $TimeoutSeconds * 1000
             # NOOIT -SkipCACheck of -SkipCNCheck toevoegen, ook niet "om even te testen".
             # HTTPS doet twee dingen: versleutelen EN bewijzen met wie je praat. -SkipCACheck
             # aanvaardt een certificaat van eender wie, -SkipCNCheck een certificaat van een
@@ -68,7 +90,7 @@
                 Port          = [int]$registratie.Port
                 UseSSL        = $true
                 Credential    = $credential
-                SessionOption = New-PSSessionOption -OpenTimeout $milliseconden -OperationTimeout $milliseconden
+                SessionOption = New-PSSessionOption -OpenTimeout ($OpenTimeoutSeconds * 1000) -OperationTimeout ($OperationTimeoutSeconds * 1000)
                 ErrorAction   = 'Stop'
             }
 
