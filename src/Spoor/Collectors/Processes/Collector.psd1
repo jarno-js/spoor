@@ -7,7 +7,7 @@
     Order          = 10
     # Zonder adminrechten zijn command lines en eigenaars van andere gebruikers niet zichtbaar
     RequiresAdmin  = $true
-    Version        = '1.0.0'
+    Version        = '1.1.0'
     DefaultOptions = @{
         IncludeHashes     = $true  # SHA256 van elk programmabestand
         IncludeSignatures = $true  # digitale handtekening van elk programmabestand

@@ -32,6 +32,23 @@ $metEigenaar = [bool]$Options['IncludeOwner']
 # stopt. Het trage werk met bestanden (hashes, handtekeningen) komt pas daarna.
 $processen = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
 
+# Alle eigenaars in één aanroep. GetOwner kost ongeveer 0,2 s PER proces: bij 300 processen
+# een minuut, waarin al heel wat processen stoppen. Dit duurt samen nog geen 0,1 s.
+# -IncludeUserName vereist adminrechten. Lukt het niet, dan blijft $metGebruiker $null en
+# vragen we hieronder elke eigenaar apart op met GetOwner, zoals vroeger.
+$metGebruiker = $null
+if ($metEigenaar) {
+    try {
+        $gevonden = @{}
+        foreach ($item in (Get-Process -IncludeUserName -ErrorAction Stop)) {
+            $gevonden[[int]$item.Id] = $item
+        }
+        $metGebruiker = $gevonden
+    } catch {
+        Write-Verbose "Get-Process -IncludeUserName is niet gelukt, GetOwner wordt gebruikt: $($_.Exception.Message)"
+    }
+}
+
 $opId = @{}
 $eigenaars = @{}
 $eigenaarFouten = @{}
@@ -39,10 +56,43 @@ foreach ($proces in $processen) {
     $id = [int]$proces.ProcessId
     $opId[$id] = $proces
 
-    if ($metEigenaar) {
+    $viaGetOwner = $metEigenaar
+    if ($null -ne $metGebruiker) {
+        $viaGetOwner = $false
+        $kandidaat = $metGebruiker[$id]
+        $startTijd = $null
+        if ($null -ne $kandidaat) {
+            try {
+                $startTijd = $kandidaat.StartTime
+            } catch {
+                # Bij enkele systeemprocessen (Idle) mag Windows de starttijd niet geven
+                Write-Verbose "Geen starttijd voor proces ${id}: $($_.Exception.Message)"
+            }
+        }
+
+        # Tussen de twee momentopnames kan een proces gestopt zijn en zijn id aan een ander
+        # proces gegeven zijn. Dezelfde id met een andere starttijd is dus een ANDER proces,
+        # en zijn gebruiker mag hier niet komen. De marge van 10 ms vangt afronding op.
+        $isAnderProces = $false
+        if ($null -ne $startTijd -and $null -ne $proces.CreationDate) {
+            $isAnderProces = [math]::Abs(($startTijd - $proces.CreationDate).TotalMilliseconds) -gt 10
+        }
+
+        if ($null -eq $kandidaat -or $isAnderProces) {
+            $eigenaarFouten[$id] = 'Eigenaar: het proces is intussen gestopt'
+        } elseif ($kandidaat.UserName) {
+            $eigenaars[$id] = $kandidaat.UserName
+        } else {
+            # Van beveiligde processen (lsass, antivirus) geeft Get-Process geen gebruiker en
+            # GetOwner vaak wel. Het zijn er maar een twintigtal, dus dat blijft snel.
+            $viaGetOwner = $true
+        }
+    }
+
+    if ($viaGetOwner) {
         try {
             $antwoord = Invoke-CimMethod -InputObject $proces -MethodName GetOwner -ErrorAction Stop
-            # Een andere ReturnValue dan 0 is normaal bij beveiligde processen: geen fout, gewoon leeg
+            # Een andere ReturnValue dan 0 is mogelijk bij beveiligde processen: geen fout, gewoon leeg
             if ($antwoord.ReturnValue -eq 0 -and $antwoord.User) {
                 $eigenaars[$id] = '{0}\{1}' -f $antwoord.Domain, $antwoord.User
             }
