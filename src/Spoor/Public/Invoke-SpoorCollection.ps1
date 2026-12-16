@@ -12,6 +12,9 @@
         Deze functie kent geen enkele collector bij naam: welke er bestaan, komt van
         Get-SpoorCollector (zie Collectors/README.md).
 
+        Heeft een pc een baseline (New-SpoorBaseline), dan wordt de run daarmee vergeleken en
+        komen de verschillen in '<PC>\baseline-diff.json'.
+
         Daarna volgen automatisch het rapport (New-SpoorReport) en het verzegelen tot een
         bewijspakket (New-SpoorEvidencePackage), in die volgorde: zo is ook het rapport
         beschermd. Na het verzegelen hoort er niets meer aan de map te wijzigen.
@@ -35,6 +38,9 @@
     .PARAMETER NoPackage
         Maakt geen rapport en verzegelt niet. Dat kan later nog met New-SpoorReport en daarna
         New-SpoorEvidencePackage.
+
+    .PARAMETER NoBaselineCompare
+        Vergelijkt niet met de baseline.
 
     .EXAMPLE
         Invoke-SpoorCollection
@@ -75,7 +81,11 @@
 
         [Parameter()]
         [switch]
-        $NoPackage
+        $NoPackage,
+
+        [Parameter()]
+        [switch]
+        $NoBaselineCompare
     )
 
     $InformationPreference = 'Continue'
@@ -140,6 +150,27 @@
         Write-Information
     Write-SpoorLog -Message "Verzamelen klaar. Resultaten: $runMap" -Level Info -Component 'Collection'
 
+    # Voor het rapport en het verzegelen: zo staat de vergelijking in het rapport, en is later te
+    # bewijzen wat er op dit moment als verschil gold, ook als de baseline intussen vervangen is
+    $verschillen = [System.Collections.Generic.List[PSCustomObject]]::new()
+    if (-not $NoBaselineCompare) {
+        foreach ($naam in $computers) {
+            try {
+                $vergelijking = Get-SpoorBaselineComparison -RunPath $runMap -ComputerName $naam -OutputPath $config.Output.Path
+                Write-SpoorBaselineSummary -Comparison $vergelijking
+                if ($vergelijking.Status -ne 'GeenBaseline') {
+                    $diffPad = Join-Path -Path (Join-Path -Path $runMap -ChildPath $naam) -ChildPath 'baseline-diff.json'
+                    $vergelijking | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $diffPad -Encoding utf8 -ErrorAction Stop
+                }
+                foreach ($verschil in $vergelijking.Changes) {
+                    $verschillen.Add($verschil)
+                }
+            } catch {
+                Write-SpoorLog -Message "$naam kon niet met de baseline vergeleken worden: $($_.Exception.Message)" -Level Error -ComputerName $naam -Component 'Baseline'
+            }
+        }
+    }
+
     $rapportPad = $null
     $manifestHash = $null
     $zipPad = $null
@@ -160,13 +191,14 @@
     }
 
     [PSCustomObject]@{
-        RunId          = $runId
-        Path           = $runMap
-        StartedAt      = $gestart.ToString('o')
-        EndedAt        = [datetime]::UtcNow.ToString('o')
-        ReportPath     = $rapportPad
-        ManifestSha256 = $manifestHash
-        ZipPath        = $zipPad
-        Results        = $resultaten.ToArray()
+        RunId           = $runId
+        Path            = $runMap
+        StartedAt       = $gestart.ToString('o')
+        EndedAt         = [datetime]::UtcNow.ToString('o')
+        ReportPath      = $rapportPad
+        ManifestSha256  = $manifestHash
+        ZipPath         = $zipPad
+        Results         = $resultaten.ToArray()
+        BaselineChanges = $verschillen.ToArray()
     }
 }
