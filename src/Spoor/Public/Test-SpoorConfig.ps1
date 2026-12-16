@@ -176,6 +176,15 @@
         }
     }
 
+    # Tools (optioneel): de map met externe programma's
+    if ($Config.Contains('Tools')) {
+        if ($Config.Tools -isnot [hashtable]) {
+            $fouten.Add("Tools moet een hashtable zijn (@{ ... }).")
+        } elseif ($Config.Tools.Contains('Path') -and ($Config.Tools.Path -isnot [string] -or [string]::IsNullOrWhiteSpace($Config.Tools.Path))) {
+            $fouten.Add('Tools.Path moet het pad van een map zijn.')
+        }
+    }
+
     # Secrets (optioneel): als de sleutel er staat, moet de kluisnaam bruikbaar zijn.
     # Wildcards e.d. zijn niet toegelaten, omdat de SecretManagement-cmdlets die uitvouwen.
     if ($Config.Contains('Secrets')) {

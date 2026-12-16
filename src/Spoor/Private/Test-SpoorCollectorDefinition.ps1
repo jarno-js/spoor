@@ -83,6 +83,20 @@
         $fouten.Add('ReportMaxRows moet een geheel getal van minstens 1 zijn.')
     }
 
+    # Enkel een bestandsnaam: met '..\iets.exe' zou een collector een programma van buiten de
+    # map met gecontroleerde tools kunnen laten kopiëren en uitvoeren
+    foreach ($veld in @('RequiredTools', 'OptionalTools')) {
+        if ($Definition.Contains($veld)) {
+            $ongeldig = @($Definition[$veld] | Where-Object { $_ -isnot [string] -or $_ -notmatch '^[A-Za-z0-9._-]+\.exe$' })
+            if (@($Definition[$veld]).Count -eq 0 -or $ongeldig.Count -gt 0) {
+                $fouten.Add("$veld moet een lijst met bestandsnamen van programma's zijn, bv. @('tool.exe').")
+            }
+        }
+    }
+    if ($Definition.Contains('SkipToolsWhen') -and $Definition.SkipToolsWhen -isnot [hashtable]) {
+        $fouten.Add('SkipToolsWhen moet een hashtable zijn (@{ Optie = waarde }).')
+    }
+
     $scriptPad = Join-Path -Path $Path -ChildPath 'Collect.ps1'
     if (-not (Test-Path -LiteralPath $scriptPad -PathType Leaf)) {
         $fouten.Add('Collect.ps1 ontbreekt.')

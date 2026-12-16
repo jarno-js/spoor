@@ -8,8 +8,8 @@
         omgevingsvariabele SPOOR_CONFIG, en anders '.\Spoor.config.psd1' in de
         huidige map. Leest het bestand in en valideert het met Test-SpoorConfig.
         Bij ongeldige configuratie wordt één terminating error gegooid met alle
-        gevonden fouten in een lijstje. Relatieve paden in Logging.Path en
-        Output.Path worden omgezet naar absolute paden, relatief ten opzichte van
+        gevonden fouten in een lijstje. Relatieve paden in Logging.Path,
+        Output.Path en Tools.Path (standaard '.\Tools') worden omgezet naar absolute paden, relatief ten opzichte van
         de map waarin het configbestand zelf staat (zodat Spoor correct werkt
         ongeacht vanuit welke map het opgestart wordt).
 
@@ -62,6 +62,17 @@
     }
     if ($config.Contains('Output') -and $config.Output.Contains('Path') -and -not [System.IO.Path]::IsPathRooted($config.Output.Path)) {
         $config.Output.Path = [System.IO.Path]::GetFullPath((Join-Path -Path $configMap -ChildPath $config.Output.Path))
+    }
+
+    # Optioneel in het bestand, maar hierna altijd aanwezig
+    if (-not $config.Contains('Tools')) {
+        $config.Tools = @{}
+    }
+    if (-not $config.Tools.Contains('Path')) {
+        $config.Tools.Path = '.\Tools'
+    }
+    if (-not [System.IO.Path]::IsPathRooted($config.Tools.Path)) {
+        $config.Tools.Path = [System.IO.Path]::GetFullPath((Join-Path -Path $configMap -ChildPath $config.Tools.Path))
     }
 
     # Zodat een run kan vastleggen met welk configuratiebestand hij uitgevoerd werd

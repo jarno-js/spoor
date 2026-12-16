@@ -68,6 +68,13 @@
                 $rapportRijen = $metadata.ReportMaxRows
             }
 
+            $tools = @{ RequiredTools = @(); OptionalTools = @(); SkipToolsWhen = @{} }
+            foreach ($veld in @($tools.Keys)) {
+                if ($metadata.Contains($veld)) {
+                    $tools[$veld] = $metadata[$veld]
+                }
+            }
+
             $collectors.Add([PSCustomObject]@{
                     Id               = $metadata.Id
                     Name             = $metadata.Name
@@ -79,6 +86,9 @@
                     DefaultOptions   = $standaardOpties
                     ReportProperties = $rapportKolommen
                     ReportMaxRows    = $rapportRijen
+                    RequiredTools    = @($tools.RequiredTools)
+                    OptionalTools    = @($tools.OptionalTools)
+                    SkipToolsWhen    = $tools.SkipToolsWhen
                     # Van tekst naar scriptblock, en niet dot-sourcen: het script mag hier nog
                     # niet uitgevoerd worden. Invoke-Command stuurt later de tekst van dit
                     # scriptblock naar de doel-pc, waar het bestand zelf niet bestaat.

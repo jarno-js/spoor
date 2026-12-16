@@ -57,6 +57,12 @@
         Path = '.\Output'
     }
 
+    # Optioneel: externe programma's die sommige collectors gebruiken (bv. Sysinternals Autoruns).
+    # Download ze met Install-SpoorTool. Ze staan niet in Git, want ze mogen niet herverdeeld worden.
+    Tools          = @{
+        Path = '.\Tools'  # Relatief ten opzichte van dit configbestand; ook de standaardwaarde
+    }
+
     # Optioneel: hoe lang Spoor wacht op een doel-pc, in seconden (1 t/m 3600).
     Connection     = @{
         OpenTimeoutSeconds      = 15   # Openen van de sessie: kort, zodat een pc die uit staat snel opgegeven wordt

@@ -7,6 +7,10 @@ Output/
 # enkel de voorbeeldconfig gaat naar Git
 config/Spoor.config.psd1
 
+# Externe programma's (Install-SpoorTool) horen niet in de repo: de licentie van Sysinternals
+# laat niet toe ze te herverdelen. Iedereen downloadt ze zelf bij Microsoft.
+Tools/
+
 # Editorinstellingen zijn persoonlijk, behalve de gedeelde workspace-settings
 .vscode/*
 !.vscode/settings.json

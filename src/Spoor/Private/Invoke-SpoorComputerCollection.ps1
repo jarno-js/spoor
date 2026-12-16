@@ -76,7 +76,10 @@
     try {
         New-Item -ItemType Directory -Path $pcMap -Force -ErrorAction Stop | Out-Null
 
-        $doel = @{ ComputerName = $ComputerName }
+        $doel = @{ ComputerName = $ComputerName; RunId = $RunId }
+        if ($Config.Contains('Tools')) {
+            $doel.ToolPath = $Config.Tools.Path
+        }
         if ($Local) {
             $doel.Local = $true
         } else {
