@@ -6,7 +6,7 @@ BeforeAll {
         param([string]$Id, [string]$Naam, [int]$Order, [string]$Script)
         [PSCustomObject]@{
             Id = $Id; Name = $Naam; DisplayName = $Naam; Description = ''; Order = $Order; RequiresAdmin = $false
-            Version = '1.0.0'; DefaultOptions = @{}; Path = ''
+            Version = '1.0.0'; DefaultOptions = @{}; Path = ''; ReportProperties = @(); ReportMaxRows = 50
             ScriptBlock = [scriptblock]::Create("[CmdletBinding()] param([hashtable]`$Options) $Script")
         }
     }
@@ -130,6 +130,37 @@ Describe 'Invoke-SpoorCollection' {
 
     It 'weigert een onbekende collector en toont welke er wel zijn' {
         { Invoke-SpoorCollection -Collector 'Bestaatniet' } | Should -Throw -ExpectedMessage '*Bestaatniet*Beschikbaar: Snel, Traag*'
+    }
+
+    It 'maakt automatisch een rapport en verzegelt daarna, zodat het rapport in het manifest staat' {
+        $configBestand = Join-Path -Path $TestDrive -ChildPath 'Spoor.config.psd1'
+        '@{}' | Set-Content -LiteralPath $configBestand
+        $global:SpoorTestConfig.ConfigPath = $configBestand
+
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01'
+
+        $manifest = Read-Json $run.Path 'manifest.json'
+        $manifest.Files.RelativePath | Should -Contain 'report.html'
+        $manifest.RunId | Should -Be $run.RunId
+        $manifest.ConfigSha256 | Should -Be (Get-FileHash -LiteralPath $configBestand -Algorithm SHA256).Hash
+        Test-Path -LiteralPath $run.ReportPath | Should -Be $true
+        Test-Path -LiteralPath $run.ZipPath | Should -Be $true
+        (Test-SpoorEvidencePackage -Path $run.Path -ExpectedManifestSha256 $run.ManifestSha256).IsIntact | Should -Be $true
+    }
+
+    It 'slaat rapport en pakket over met -NoPackage' {
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01' -NoPackage
+        $run.ReportPath | Should -BeNullOrEmpty
+        $run.ManifestSha256 | Should -BeNullOrEmpty
+        @(Get-ChildItem -LiteralPath $run.Path -File).Count | Should -Be 0
+        Test-Path -LiteralPath "$($run.Path).zip" | Should -Be $false
+    }
+
+    It 'verzegelt het bewijs ook als het rapport mislukt' {
+        Mock -ModuleName Spoor -CommandName New-SpoorReport -MockWith { throw 'rapport stuk' }
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01' 2>$null
+        $run.ReportPath | Should -BeNullOrEmpty
+        $run.ManifestSha256 | Should -Match '^[0-9A-F]{64}$'
     }
 
     It 'noemt geen enkele bestaande collector in de code van de kern' {

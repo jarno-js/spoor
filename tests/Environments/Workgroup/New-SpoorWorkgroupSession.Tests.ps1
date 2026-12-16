@@ -39,11 +39,23 @@ Describe 'New-SpoorWorkgroupSession' {
         (Invoke-Sessie).Doel | Should -Be '192.168.1.21'
     }
 
-    It 'schakelt de certificaatcontrole nooit uit en past de timeout toe' {
-        Invoke-Sessie -Extra @{ TimeoutSeconds = 7 } | Out-Null
+    It 'schakelt de certificaatcontrole nooit uit' {
+        Invoke-Sessie | Out-Null
         Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 1 -Exactly -ParameterFilter {
-            -not $SessionOption.SkipCACheck -and -not $SessionOption.SkipCNCheck -and -not $SessionOption.SkipRevocationCheck -and
-            $SessionOption.OpenTimeout.TotalSeconds -eq 7 -and $SessionOption.OperationTimeout.TotalSeconds -eq 7
+            -not $SessionOption.SkipCACheck -and -not $SessionOption.SkipCNCheck -and -not $SessionOption.SkipRevocationCheck
+        }
+    }
+
+    It 'gebruikt aparte timeouts: <Naam>' -ForEach @(
+        @{ Naam = 'standaardwaarden'; Configuratie = $null; Extra = @{}; Openen = 15; Bewerking = 600 }
+        @{ Naam = 'uit de configuratie'; Configuratie = @{ OpenTimeoutSeconds = 5; OperationTimeoutSeconds = 900 }; Extra = @{}; Openen = 5; Bewerking = 900 }
+        @{ Naam = 'een van de twee in de configuratie'; Configuratie = @{ OperationTimeoutSeconds = 900 }; Extra = @{}; Openen = 15; Bewerking = 900 }
+        @{ Naam = 'parameter gaat voor op de configuratie'; Configuratie = @{ OpenTimeoutSeconds = 5; OperationTimeoutSeconds = 900 }; Extra = @{ OperationTimeoutSeconds = 20 }; Openen = 5; Bewerking = 20 }
+    ) {
+        if ($Configuratie) { $script:Config.Connection = $Configuratie }
+        Invoke-Sessie -Extra $Extra | Out-Null
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 1 -Exactly -ParameterFilter {
+            $SessionOption.OpenTimeout.TotalSeconds -eq $Openen -and $SessionOption.OperationTimeout.TotalSeconds -eq $Bewerking
         }
     }
 

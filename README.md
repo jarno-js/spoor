@@ -137,6 +137,40 @@ collectors staan in [Collectors/README.md](src/Spoor/Collectors/README.md).
 
 **Let op:** command lines kunnen wachtwoorden bevatten. Behandel `Collections\` als vertrouwelijk.
 
+Lukt het openen van een sessie te traag of duurt een collector te lang, pas dan `Connection`
+(`OpenTimeoutSeconds`, `OperationTimeoutSeconds`) aan in de configuratie.
+
+## Bewijs verzegelen en controleren
+
+`Invoke-SpoorCollection` maakt na het verzamelen automatisch een rapport en verzegelt daarna
+de run. Met `-NoPackage` gebeurt dat niet; het kan later nog met de hand:
+
+```powershell
+$run = Invoke-SpoorCollection -NoPackage
+New-SpoorReport -Path $run.Path             # eerst het rapport...
+New-SpoorEvidencePackage -Path $run.Path    # ...dan verzegelen, zodat het rapport mee beschermd is
+```
+
+| Bestand | Inhoud |
+|---------|--------|
+| `report.html` | eenvoudig rapport, zonder JavaScript of externe bestanden |
+| `manifest.json` | wie, waar, wanneer, en de SHA-256 van elk bestand |
+| `manifest.sha256` | de hash van `manifest.json` |
+| `custody.jsonl` | de bewijsketen: wie verzegelde of controleerde wanneer (groeit, dus niet in het manifest) |
+| `<run>.zip` en `<run>.zip.sha256` | naast de run-map: alles in één bestand, met zijn hash |
+
+**Noteer de getoonde hash van het manifest apart**, bv. in het incidentverslag of een e-mail.
+Wie de hele map kan aanpassen, kan ook het manifest opnieuw maken. Enkel een hash die ergens
+anders staat, verraadt dat.
+
+```powershell
+Test-SpoorEvidencePackage -Path $run.Path -ExpectedManifestSha256 '<genoteerde hash>'
+Test-SpoorEvidencePackage -Path '.\20261216-104800_596f5d1d.zip'    # werkt ook op de zip
+```
+
+Het resultaat toont `IsIntact` en de lijsten `Modified`, `Missing` en `Unexpected`. Dat de
+bestanden alleen-lezen zijn, voorkomt enkel vergissingen; de hashes zijn het echte bewijs.
+
 ## Tests draaien
 
 ```powershell
@@ -158,3 +192,4 @@ Deel 1 – fundament: klaar.
 Deel 2 – omgevingscontract + client-installatie: klaar.
 Deel 3 – registratie + verbinding: klaar (branch deel-3, nog te testen op VM's).
 Deel 4 – collector-systeem + C1, C6: klaar (branch deel-4).
+Deel 5 – bewijspakket + eenvoudig rapport: klaar (branch deel-5).

@@ -181,6 +181,21 @@ Describe 'Test-SpoorConfig' {
         ($resultaat.Errors -join ' ') | Should -Match $Melding
     }
 
+    It 'controleert Connection: <Melding>' -ForEach @(
+        @{ Waarde = @{ OpenTimeoutSeconds = 1; OperationTimeoutSeconds = 3600 }; Melding = '' }
+        @{ Waarde = @{}; Melding = '' }
+        @{ Waarde = 'tekst'; Melding = 'Connection moet een hashtable' }
+        @{ Waarde = @{ OpenTimeoutSeconds = 0 }; Melding = 'Connection.OpenTimeoutSeconds \(0\)' }
+        @{ Waarde = @{ OperationTimeoutSeconds = 3601 }; Melding = 'Connection.OperationTimeoutSeconds \(3601\)' }
+        @{ Waarde = @{ OpenTimeoutSeconds = '15' }; Melding = 'geheel getal' }
+    ) {
+        $config = New-GeldigeTestConfig
+        $config.Connection = $Waarde
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be ($Melding -eq '')
+        ($resultaat.Errors -join ' ') | Should -Match $Melding
+    }
+
     It 'keurt een geldige Secrets.VaultName goed' {
         $config = New-GeldigeTestConfig
         $config.Secrets = @{ VaultName = 'Spoor' }

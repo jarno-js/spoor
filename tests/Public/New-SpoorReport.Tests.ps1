@@ -1,0 +1,113 @@
+BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorRunHelpers.ps1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
+
+    function Get-Rapport {
+        param([string]$Run)
+        Get-Content -LiteralPath (New-SpoorReport -Path $Run).FullName -Raw
+    }
+}
+
+AfterAll {
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'New-SpoorReport' {
+    BeforeEach {
+        Mock -ModuleName Spoor -CommandName Write-SpoorLog
+        Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith {
+            [PSCustomObject]@{ Name = 'Alfa'; DisplayName = 'Alfa-sporen'; ReportProperties = @('Tweede', 'Eerste'); ReportMaxRows = 3 }
+            [PSCustomObject]@{ Name = 'Beta'; DisplayName = 'Beta-sporen'; ReportProperties = @(); ReportMaxRows = 50 }
+        }
+        $script:Run = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+    }
+
+    It 'toont de kop, de waarschuwing, de status en de klokafwijking' {
+        $html = Get-Rapport -Run (New-SpoorTestRun -Basis $TestDrive)
+        $html | Should -Match '11111111-2222-3333-4444-555555555555'
+        $html | Should -Match 'BEHEER'
+        $html | Should -Match '2026-12-16 10:00:00 UTC'
+        $html | Should -Match 'kan gevoelige gegevens bevatten'
+        $html | Should -Match '<h2>PC-01</h2>'
+        $html | Should -Match '<td class="ok">OK</td>'
+        $html | Should -Match 'Klokafwijking: 1\.5 seconden'
+        $html | Should -Match 'Alfa-sporen'
+    }
+
+    It 'zet nooit code van een doel-pc in het rapport: waarden, kolomkoppen, meldingen en pc-namen' {
+        $aanval = '<script>alert(1)</script>'
+        New-SpoorTestComputer -Run $script:Run -Naam 'PC-01' -Melding $aanval -Collectors {
+            param($Map)
+            # Alfa: in een waarde. Beta: in de NAAM van een eigenschap (ConvertTo-Html codeert die niet)
+            New-SpoorTestEnvelope -Map $Map -Id 'C1' -Naam 'Alfa' -Data @([PSCustomObject]@{ Eerste = 'cmd.exe <script>alert(1)</script>'; Tweede = '"><img src=x onerror=alert(2)>' })
+            New-SpoorTestEnvelope -Map $Map -Id 'C6' -Naam 'Beta' -Data @([PSCustomObject]@{ '<script>alert(3)</script>' = 1 }) -Status 'Fout' -Melding '<script>alert(4)</script>'
+        }
+        $html = Get-Rapport -Run $script:Run
+        $html | Should -Not -Match '<script'
+        $html | Should -Not -Match '<img'
+        $html | Should -Match 'cmd\.exe &lt;script&gt;alert\(1\)&lt;/script&gt;'
+        $html | Should -Match '<th>&lt;script&gt;alert\(3\)&lt;/script&gt;</th>'
+        $html | Should -Match "Content-Security-Policy"
+    }
+
+    It 'respecteert ReportProperties (keuze en volgorde) en ReportMaxRows' {
+        New-SpoorTestComputer -Run $script:Run -Naam 'PC-01' -Collectors {
+            param($Map)
+            New-SpoorTestEnvelope -Map $Map -Id 'C1' -Naam 'Alfa' -Data @(1..5 | ForEach-Object { [PSCustomObject]@{ Eerste = "e$_"; Tweede = "t$_"; Derde = "d$_" } })
+        }
+        $html = Get-Rapport -Run $script:Run
+        $html | Should -Match '<th>Tweede</th><th>Eerste</th></tr>'
+        $html | Should -Not -Match 'Derde'
+        $html | Should -Match 't3'
+        $html | Should -Not -Match 't4'
+        $html | Should -Match '3 van de 5 rij'
+    }
+
+    It 'toont zonder ReportProperties de eerste 8 eigenschappen en 50 rijen, ook voor een onbekende collector: <_>' -ForEach @('Beta', 'Onbekend') {
+        $script:Naam = $_
+        $script:Rijen = 1..60 | ForEach-Object { $r = [ordered]@{}; foreach ($k in 1..10) { $r["K$k"] = "r$_" }; [PSCustomObject]$r }
+        New-SpoorTestComputer -Run $script:Run -Naam 'PC-01' -Collectors { param($Map) New-SpoorTestEnvelope -Map $Map -Id 'C9' -Naam $script:Naam -Data $script:Rijen }
+        $html = Get-Rapport -Run $script:Run
+        $html | Should -Match '<th>K8</th></tr>'
+        $html | Should -Not -Match '<th>K9</th>'
+        $html | Should -Match '50 van de 60 rij'
+    }
+
+    It 'toont een mislukte pc, en een collector met status Fout of Overgeslagen' {
+        New-SpoorTestComputer -Run $script:Run -Naam 'PC-01' -Status 'Fout' -Melding 'PC-01 is niet bereikbaar.' -Klok $null
+        New-SpoorTestComputer -Run $script:Run -Naam 'PC-02' -Status 'Onvolledig' -Collectors {
+            param($Map)
+            New-SpoorTestEnvelope -Map $Map -Id 'C1' -Naam 'Alfa' -Status 'Fout' -Melding 'boem'
+            New-SpoorTestEnvelope -Map $Map -Id 'C6' -Naam 'Beta' -Status 'Overgeslagen' -Melding 'geen admin'
+        }
+        $html = Get-Rapport -Run $script:Run
+        $html | Should -Match 'PC-01 is niet bereikbaar\.'
+        $html | Should -Match 'geen sporen verzameld'
+        $html | Should -Match 'Klokafwijking: onbekend'
+        $html | Should -Match '<td class="fout">Fout</td>'
+        $html | Should -Match '<td class="overgeslagen">Overgeslagen</td>'
+        $html | Should -Match 'boem'
+        $html | Should -Match 'Geen gegevens'
+    }
+
+    It 'maakt het rapport ook als een JSON-bestand beschadigd is' {
+        $run = New-SpoorTestRun -Basis $TestDrive
+        '{kapot' | Set-Content -LiteralPath (Join-Path -Path $run -ChildPath 'PC-01\C1-Alfa.json')
+        $html = Get-Rapport -Run $run
+        $html | Should -Match 'C1-Alfa\.json kon niet gelezen worden'
+        $html | Should -Match 'Beta-sporen'
+    }
+
+    It 'schrijft niets met -WhatIf' {
+        $run = New-SpoorTestRun -Basis $TestDrive
+        New-SpoorReport -Path $run -WhatIf
+        Test-Path -LiteralPath (Join-Path -Path $run -ChildPath 'report.html') | Should -Be $false
+    }
+
+    It 'weigert een rapport in een verzegelde run' {
+        Mock -ModuleName Spoor -CommandName Write-Information
+        $run = New-SpoorTestRun -Basis $TestDrive
+        New-SpoorEvidencePackage -Path $run | Out-Null
+        { New-SpoorReport -Path $run } | Should -Throw -ExpectedMessage '*al verzegeld*'
+    }
+}

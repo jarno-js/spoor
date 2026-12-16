@@ -83,6 +83,8 @@ Describe 'Get-SpoorCollector' {
         @{ Reden = 'Name anders dan de map'; Wijziging = @{ Name = "'Anders'" }; Melding = 'mapnaam' }
         @{ Reden = 'Order geen getal'; Wijziging = @{ Order = "'tien'" }; Melding = 'geheel getal' }
         @{ Reden = 'RequiresAdmin geen bool'; Wijziging = @{ RequiresAdmin = "'nee'" }; Melding = 'RequiresAdmin' }
+        @{ Reden = 'lege ReportProperties'; Wijziging = @{ ReportProperties = '@()' }; Melding = 'ReportProperties' }
+        @{ Reden = 'ReportMaxRows nul'; Wijziging = @{ ReportMaxRows = '0' }; Melding = 'ReportMaxRows' }
         @{ Reden = 'ontbrekende Collect.ps1'; Script = ''; Melding = 'Collect.ps1 ontbreekt' }
         @{ Reden = 'geen param met Options'; Script = 'param($Iets) 1'; Melding = 'param-blok' }
         @{ Reden = 'syntaxfout'; Script = 'param($Options) if ('; Melding = 'syntaxfout' }
@@ -97,6 +99,16 @@ Describe 'Get-SpoorCollector' {
         Should -Invoke -ModuleName Spoor -CommandName Write-SpoorLog -Times 1 -Exactly -ParameterFilter {
             $Level -eq 'Warning' -and $Message -like "*Kapot*$Melding*"
         }
+    }
+
+    It 'neemt de rapportvelden over, met standaardwaarden als ze ontbreken' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa' -Wijziging @{ ReportProperties = "@('B', 'A')"; ReportMaxRows = '5' }
+        New-TestCollector -Map $script:Map -Naam 'Beta' -Wijziging @{ Id = "'C2'" }
+        $alfa, $beta = Invoke-Loader
+        $alfa.ReportProperties -join ',' | Should -Be 'B,A'
+        $alfa.ReportMaxRows | Should -Be 5
+        $beta.ReportProperties.Count | Should -Be 0
+        $beta.ReportMaxRows | Should -Be 50
     }
 
     It 'slaat een map zonder Collector.psd1 over' {

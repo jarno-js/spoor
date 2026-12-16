@@ -41,6 +41,8 @@ Describe 'Test-SpoorWorkgroupConnection' {
         $resultaat.PSVersion | Should -Be '5.1.26100.1'
         $resultaat.IsAdmin | Should -Be $true
         $resultaat.Status | Should -Be 'OK'
+        # De test blijft kort, ook als verzamelen lang mag duren
+        Should -Invoke -ModuleName Spoor -CommandName New-SpoorWorkgroupSession -Times 1 -Exactly -ParameterFilter { $OperationTimeoutSeconds -eq 15 }
         Should -Invoke -ModuleName Spoor -CommandName Test-SpoorTcpPort -Times 1 -Exactly -ParameterFilter { $Port -eq 5986 -and $TimeoutMilliseconds -eq 3000 }
         Should -Invoke -ModuleName Spoor -CommandName Remove-PSSession -Times 1 -Exactly
     }

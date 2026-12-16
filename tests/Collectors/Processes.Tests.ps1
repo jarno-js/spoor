@@ -23,10 +23,20 @@ Describe 'Collector C1 - Processes' {
             # Ouder 200 is pas om 09:01 gestart, dit proces al om 09:00: het id is hergebruikt
             New-NepProces 400 200 'kind.exe' 'C:\Temp\geheim.exe'
         }
+        # Een aanroep voor alle eigenaars. 300 ontbreekt (intussen gestopt), 100 heeft geen
+        # gebruiker (beveiligd) en 201 is een ANDER proces met hetzelfde id (andere starttijd).
+        Mock -CommandName Get-Process -MockWith {
+            [PSCustomObject]@{ Id = 0; UserName = $null; StartTime = $null }
+            [PSCustomObject]@{ Id = 4; UserName = $null; StartTime = [datetime]'2026-12-16T09:00:00' }
+            [PSCustomObject]@{ Id = 100; UserName = $null; StartTime = [datetime]'2026-12-16T09:00:00' }
+            [PSCustomObject]@{ Id = 200; UserName = 'PC-01\jan'; StartTime = [datetime]'2026-12-16T09:01:00' }
+            [PSCustomObject]@{ Id = 201; UserName = 'PC-01\indringer'; StartTime = [datetime]'2026-12-16T09:05:00' }
+            [PSCustomObject]@{ Id = 400; UserName = 'PC-01\jan'; StartTime = [datetime]'2026-12-16T09:00:00' }
+        }
         Mock -CommandName Invoke-CimMethod -RemoveParameterType 'InputObject' -MockWith {
             if ($InputObject.ProcessId -eq 300) { throw 'Not found' }
             if ($InputObject.ProcessId -le 4) { return [PSCustomObject]@{ ReturnValue = 2; Domain = $null; User = $null } }
-            [PSCustomObject]@{ ReturnValue = 0; Domain = 'PC-01'; User = 'jan' }
+            [PSCustomObject]@{ ReturnValue = 0; Domain = 'PC-01'; User = 'via-getowner' }
         }
         Mock -CommandName Get-FileHash -MockWith {
             if ("$LiteralPath" -like '*geheim*') { throw 'Access to the path is denied.' }
@@ -75,8 +85,35 @@ Describe 'Collector C1 - Processes' {
 
     It 'gaat verder als een proces intussen gestopt is' {
         $proces = $script:Resultaat | Where-Object ProcessId -EQ 300
-        $proces.Error | Should -Match 'Eigenaar: Not found'
+        $proces.Error | Should -Match 'Eigenaar: het proces is intussen gestopt'
+        $proces.Owner | Should -BeNullOrEmpty
         $proces.Sha256 | Should -Be 'ABC123'
+    }
+
+    It 'haalt alle eigenaars op met een enkele Get-Process -IncludeUserName' {
+        Should -Invoke -CommandName Get-Process -Times 1 -Exactly -ParameterFilter { $IncludeUserName }
+        ($script:Resultaat | Where-Object ProcessId -EQ 400).Owner | Should -Be 'PC-01\jan'
+    }
+
+    It 'gebruikt GetOwner enkel nog voor processen waarvan Get-Process geen gebruiker geeft' {
+        ($script:Resultaat | Where-Object ProcessId -EQ 100).Owner | Should -Be 'PC-01\via-getowner'
+        # 0, 4 en 100
+        Should -Invoke -CommandName Invoke-CimMethod -Times 3 -Exactly
+    }
+
+    It 'laat Owner leeg als het id intussen hergebruikt is, en geeft de gebruiker van het andere proces niet' {
+        $proces = $script:Resultaat | Where-Object ProcessId -EQ 201
+        $proces.Owner | Should -BeNullOrEmpty
+        $proces.Error | Should -Match 'intussen gestopt'
+    }
+
+    It 'valt terug op GetOwner voor elk proces als -IncludeUserName niet lukt (geen admin)' {
+        Mock -CommandName Get-Process -MockWith { throw 'requires elevated user rights' }
+        $resultaat = @(& $script:Collect -Options @{ IncludeOwner = $true })
+        ($resultaat | Where-Object ProcessId -EQ 200).Owner | Should -Be 'PC-01\via-getowner'
+        ($resultaat | Where-Object ProcessId -EQ 300).Error | Should -Match 'Eigenaar: Not found'
+        # 3 uit BeforeEach + 7 hier
+        Should -Invoke -CommandName Invoke-CimMethod -Times 10 -Exactly
     }
 
     It 'laat ParentName leeg als de ouder niet bestaat of het id hergebruikt is' {
@@ -90,6 +127,7 @@ Describe 'Collector C1 - Processes' {
         ($zonder | Where-Object ProcessId -EQ 200).Sha256 | Should -BeNullOrEmpty
         # Enkel de 4 unieke paden uit BeforeEach, er kwam niets bij
         Should -Invoke -CommandName Get-FileHash -Times 4 -Exactly
-        Should -Invoke -CommandName Invoke-CimMethod -Times 7 -Exactly
+        Should -Invoke -CommandName Get-Process -Times 1 -Exactly
+        Should -Invoke -CommandName Invoke-CimMethod -Times 3 -Exactly
     }
 }
