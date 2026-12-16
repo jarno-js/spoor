@@ -1,0 +1,141 @@
+﻿<#
+.SYNOPSIS
+    Collector C1: de draaiende processen.
+
+.DESCRIPTION
+    Draait op de doel-pc in Windows PowerShell 5.1, standalone, en leest enkel. Geeft één
+    object per proces terug. Wat voor één proces niet lukt, blijft leeg en staat in Error;
+    de andere processen worden gewoon verder verwerkt.
+
+.PARAMETER Options
+    IncludeHashes, IncludeSignatures en IncludeOwner (telkens $true of $false). Wat ontbreekt,
+    telt als $false; de standaardwaarden staan in Collector.psd1.
+
+.EXAMPLE
+    .\Collect.ps1 -Options @{ IncludeHashes = $true; IncludeSignatures = $true; IncludeOwner = $true }
+#>
+[CmdletBinding()]
+param(
+    [hashtable]
+    $Options
+)
+
+if ($null -eq $Options) {
+    $Options = @{}
+}
+$metHashes = [bool]$Options['IncludeHashes']
+$metHandtekeningen = [bool]$Options['IncludeSignatures']
+$metEigenaar = [bool]$Options['IncludeOwner']
+
+# Eerst de volledige lijst in één keer ophalen: dat is de momentopname. Het trage werk
+# (hashes, handtekeningen) gebeurt pas daarna, terwijl er al processen kunnen stoppen.
+$processen = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
+
+$opId = @{}
+foreach ($proces in $processen) {
+    $opId[[int]$proces.ProcessId] = $proces
+}
+
+# WAAROM een cache? Tientallen processen delen hetzelfde programma (svchost.exe, een browser
+# met veel tabbladen). Het bestand telkens opnieuw volledig inlezen om te hashen zou veel
+# trager zijn en geeft toch hetzelfde resultaat. Per uniek pad dus één keer; ook een fout
+# wordt onthouden. (Sleutels in een PowerShell-hashtable zijn niet hoofdlettergevoelig, net
+# zoals paden in Windows.)
+$bestandsCache = @{}
+
+foreach ($proces in $processen) {
+    $fouten = @()
+    $id = [int]$proces.ProcessId
+    $ouderId = [int]$proces.ParentProcessId
+
+    $gestart = $null
+    if ($null -ne $proces.CreationDate) {
+        $gestart = $proces.CreationDate.ToUniversalTime().ToString('o')
+    }
+
+    # Windows hergebruikt proces-id's. Is de "ouder" later gestart dan het kind, dan is de
+    # echte ouder al gestopt en heeft een ander proces zijn nummer gekregen. Die naam tonen
+    # zou een onderzoeker op een verkeerd spoor zetten.
+    $ouderNaam = $null
+    if ($ouderId -ne $id -and $opId.ContainsKey($ouderId)) {
+        $ouder = $opId[$ouderId]
+        if ($null -eq $ouder.CreationDate -or $null -eq $proces.CreationDate -or $ouder.CreationDate -le $proces.CreationDate) {
+            $ouderNaam = $ouder.Name
+        }
+    }
+
+    $eigenaar = $null
+    if ($metEigenaar) {
+        try {
+            $antwoord = Invoke-CimMethod -InputObject $proces -MethodName GetOwner -ErrorAction Stop
+            # Een andere ReturnValue dan 0 is normaal bij beveiligde processen: geen fout, gewoon leeg
+            if ($antwoord.ReturnValue -eq 0 -and $antwoord.User) {
+                $eigenaar = '{0}\{1}' -f $antwoord.Domain, $antwoord.User
+            }
+        } catch {
+            # Meestal is het proces intussen gestopt
+            $fouten += "Eigenaar: $($_.Exception.Message)"
+        }
+    }
+
+    $bestand = $null
+    $pad = $proces.ExecutablePath
+    # Geen pad (System, Idle, beveiligde processen) is normaal: de velden blijven leeg, zonder fout
+    if ($pad -and ($metHashes -or $metHandtekeningen)) {
+        if (-not $bestandsCache.ContainsKey($pad)) {
+            $gegevens = @{ Sha256 = $null; Status = $null; Ondertekenaar = $null; Fouten = @() }
+            if ($metHashes) {
+                try {
+                    $gegevens.Sha256 = (Get-FileHash -LiteralPath $pad -Algorithm SHA256 -ErrorAction Stop).Hash
+                } catch {
+                    $gegevens.Fouten += "Hash: $($_.Exception.Message)"
+                }
+            }
+            if ($metHandtekeningen) {
+                try {
+                    $handtekening = Get-AuthenticodeSignature -LiteralPath $pad -ErrorAction Stop
+                    # Als tekst: een enum zou via JSON een nietszeggend getal worden
+                    $gegevens.Status = "$($handtekening.Status)"
+                    if ($null -ne $handtekening.SignerCertificate) {
+                        $gegevens.Ondertekenaar = $handtekening.SignerCertificate.Subject
+                    }
+                } catch {
+                    $gegevens.Fouten += "Handtekening: $($_.Exception.Message)"
+                }
+            }
+            $bestandsCache[$pad] = $gegevens
+        }
+        $bestand = $bestandsCache[$pad]
+        $fouten += $bestand.Fouten
+    }
+
+    $sha256 = $null
+    $status = $null
+    $ondertekenaar = $null
+    if ($null -ne $bestand) {
+        $sha256 = $bestand.Sha256
+        $status = $bestand.Status
+        $ondertekenaar = $bestand.Ondertekenaar
+    }
+
+    $foutTekst = $null
+    if ($fouten.Count -gt 0) {
+        $foutTekst = $fouten -join '; '
+    }
+
+    [PSCustomObject]@{
+        ProcessId       = $id
+        ParentProcessId = $ouderId
+        ParentName      = $ouderNaam
+        Name            = $proces.Name
+        ExecutablePath  = $pad
+        CommandLine     = $proces.CommandLine
+        CreationDate    = $gestart
+        SessionId       = [int]$proces.SessionId
+        Owner           = $eigenaar
+        Sha256          = $sha256
+        SignatureStatus = $status
+        Signer          = $ondertekenaar
+        Error           = $foutTekst
+    }
+}
