@@ -21,6 +21,8 @@ Het project is strikt modulair opgebouwd:
 - PowerShell 7.2 of hoger
 - Pester 5 of hoger
 - PSScriptAnalyzer
+- `Microsoft.PowerShell.SecretManagement` en `Microsoft.PowerShell.SecretStore` (kluis voor de
+  credentials): `Install-Module Microsoft.PowerShell.SecretManagement, Microsoft.PowerShell.SecretStore -Scope CurrentUser`
 
 ## Configuratie
 
@@ -58,6 +60,50 @@ op de doel-pc uit te voeren (`Initialize-SpoorClient.ps1`, en om alles terug te 
 `Uninstall-SpoorClient.ps1`). Die scripts draaien standalone op de doel-pc in Windows
 PowerShell 5.1 en hebben de Spoor-module niet nodig.
 
+## Registreren en verbinden (Workgroup)
+
+Nadat `Initialize-SpoorClient.ps1` op de doel-pc uitgevoerd is, registreer je die pc op de
+beheer-pc. Voorwaarden:
+
+- PowerShell 7 **als administrator** (het certificaat komt in `Cert:\LocalMachine\Root`);
+- dezelfde pc en hetzelfde Windows-account waarmee `New-SpoorClientPackage` uitgevoerd
+  werd: enkel daar zit de private sleutel om de credentials te ontsleutelen;
+- de doel-pc staat bij `Computers` in de configuratie.
+
+```powershell
+Import-Module .\src\Spoor\Spoor.psd1
+$env:SPOOR_CONFIG = (Resolve-Path .\config\Spoor.config.psd1).Path
+
+# Registreren vanaf de USB-stick; test daarna automatisch de verbinding
+Register-SpoorClient -RegistrationPath 'E:\SpoorClient\Registrations'
+
+# De verbinding later opnieuw testen (alle pc's, of enkel de opgegeven pc's)
+Test-SpoorConnection
+Test-SpoorConnection -ComputerName 'PC-01'
+
+# Zelf in een sessie werken
+$sessie = New-SpoorSession -ComputerName 'PC-01'
+Enter-PSSession -Session $sessie    # verlaten met: exit
+Remove-PSSession -Session $sessie
+
+# De registratie op de beheer-pc verwijderen (vraagt bevestiging)
+Unregister-SpoorClient -ComputerName 'PC-01'
+```
+
+De eerste keer laat SecretStore je een wachtwoord voor de kluis kiezen. Dat wachtwoord kan
+niet hersteld worden: ben je het kwijt, dan moet je de pc's opnieuw registreren (met
+`Initialize-SpoorClient.ps1 -ResetPassword`).
+
+| Wat | Waar |
+|-----|------|
+| Wachtwoord van `spoor-admin` | kluis `Spoor` (instelbaar met `Secrets.VaultName`), als `Spoor-<PC>` |
+| Certificaat van de doel-pc | `Cert:\LocalMachine\Root` op de beheer-pc |
+| Poort, IP-adressen, thumbprint | `<Output.Path>\Clients\<PC>.json` (geen geheimen) |
+
+Verbindingen lopen altijd via HTTPS met een volledige certificaatcontrole. Spoor gebruikt
+nooit `-SkipCACheck` of `-SkipCNCheck`: daarmee zou een aanvaller zich als een doel-pc
+kunnen voordoen.
+
 ## Tests draaien
 
 ```powershell
@@ -74,3 +120,4 @@ omdat die standalone op de doel-pc draaien, los van de PowerShell 7.2 van de mod
 
 Deel 1 – fundament: klaar.
 Deel 2 – omgevingscontract + client-installatie: klaar.
+Deel 3 – registratie + verbinding: klaar (branch deel-3, nog te testen op VM's).
