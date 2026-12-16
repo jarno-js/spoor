@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorRunHelpers.ps1')
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
 
@@ -109,5 +109,47 @@ Describe 'New-SpoorReport' {
         $run = New-SpoorTestRun -Basis $TestDrive
         New-SpoorEvidencePackage -Path $run | Out-Null
         { New-SpoorReport -Path $run } | Should -Throw -ExpectedMessage '*al verzegeld*'
+    }
+
+    Context 'Bevindingen' {
+        BeforeEach {
+            $script:MetAnalyse = New-SpoorTestRun -Basis $TestDrive
+            $aanval = 'c:\temp\<img src=x onerror=alert(1)>.exe'
+            [PSCustomObject]@{
+                ComputerName = 'PC-01'; Severity = 'Kritiek'
+                RuleResults  = @(
+                    [PSCustomObject]@{ Id = 'R1'; DisplayName = 'Regel een'; Status = 'OK'; Reason = ''; SignalCount = 1; DurationMs = 5 }
+                    [PSCustomObject]@{ Id = 'R2'; DisplayName = 'Regel twee'; Status = 'Overgeslagen'; Reason = 'collector Autostarts niet actief'; SignalCount = 0; DurationMs = 0 }
+                )
+                Findings     = @([PSCustomObject]@{
+                        FindingId = 'ABC'; Severity = 'Kritiek'; Score = 5; Subject = $aanval; Rules = @('R1'); MitreAttack = @('T1053.005', '"><script>alert(2)</script>')
+                        Signals = @([PSCustomObject]@{ RuleId = 'R1'; Weight = 5; Title = 'Titel'; Detail = '<script>alert(3)</script>' }); Recommendations = @('Doe iets')
+                    })
+                Suppressed   = @(
+                    [PSCustomObject]@{ Reason = 'Editor <b>'; Allowlist = [PSCustomObject]@{ Path = 'C:\A\*'; Reason = 'Editor <b>' }; Signal = [PSCustomObject]@{ RuleId = 'R1'; SubjectKey = $aanval } }
+                    [PSCustomObject]@{ Reason = 'Editor <b>'; Allowlist = [PSCustomObject]@{ Path = 'C:\A\*'; Reason = 'Editor <b>' }; Signal = [PSCustomObject]@{ RuleId = 'R1'; SubjectKey = 'c:\a\b.exe' } }
+                )
+            } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path -Path $script:MetAnalyse -ChildPath 'PC-01\analysis.json')
+        }
+
+        It 'toont bevindingen, onderdrukte meldingen en overgeslagen regels' {
+            $html = Get-Rapport -Run $script:MetAnalyse
+            $html | Should -Match 'Risiconiveau: Kritiek'
+            $html | Should -Match 'Score: 5'
+            $html | Should -Match 'https://attack.mitre.org/techniques/T1053/005/'
+            $html | Should -Match '2 melding\(en\) onderdrukt'
+            $html | Should -Match '<td>2</td><td>Path: C:\\A\\\*</td>'
+            $html | Should -Match 'Regel R2 overgeslagen: collector Autostarts niet actief'
+        }
+
+        It 'codeert een kwaadaardige bestandsnaam' {
+            $html = Get-Rapport -Run $script:MetAnalyse
+            $html | Should -Not -Match '<img|<script|<b>'
+            $html | Should -Match '&lt;img src=x onerror=alert\(1\)&gt;\.exe'
+        }
+
+        It 'meldt dat er niet geanalyseerd is als analysis.json ontbreekt' {
+            Get-Rapport -Run (New-SpoorTestRun -Basis $TestDrive) | Should -Match 'Niet geanalyseerd'
+        }
     }
 }

@@ -1,0 +1,177 @@
+﻿BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorTestHelpers.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorRunHelpers.ps1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
+
+    $script:Malware = 'C:\Users\Jan\AppData\Local\Temp\updater.exe'
+
+    # Een run met een niet-ondertekende autostart, die ook in baseline-diff.json staat
+    function New-AnalyseRun {
+        param([string[]]$Pc = 'PC-01', [string]$StatusAutostarts = 'OK', [switch]$ZonderAutostarts, [switch]$ZonderBaseline)
+        $run = Join-Path -Path $TestDrive -ChildPath "$([guid]::NewGuid())\20261216-100000_11111111"
+        $autostart = [PSCustomObject]@{
+            Category = 'Logon'; Location = 'HKCU\Run'; Entry = 'Updater'; ImagePath = $script:Malware; LaunchString = 'updater.exe'
+            SignatureStatus = 'NotSigned'; Signer = $null; Sha256 = ('A' * 64); LastModified = '2026-12-16T09:00:00Z'; Key = 'logon|updater'; Error = $null
+        }
+        $global:SpoorTestAutostart = @{ Item = $autostart; Status = $StatusAutostarts; Weg = [bool]$ZonderAutostarts }
+        foreach ($naam in $Pc) {
+            New-SpoorTestComputer -Run $run -Naam $naam -Collectors {
+                param($Map)
+                if (-not $global:SpoorTestAutostart.Weg) {
+                    New-SpoorTestEnvelope -Map $Map -Id 'C2' -Naam 'Autostarts' -Data @($global:SpoorTestAutostart.Item) -Status $global:SpoorTestAutostart.Status
+                }
+            }
+            if (-not $ZonderBaseline) {
+                [PSCustomObject]@{
+                    ComputerName = $naam; Status = 'OK'; Message = ''; Skipped = @()
+                    Changes = @([PSCustomObject]@{ CollectorId = 'C2'; CollectorName = 'Autostarts'; ChangeType = 'Nieuw'; Key = 'logon|updater'; Changes = @(); Before = $null; After = $autostart })
+                } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path -Path $run -ChildPath "$naam\baseline-diff.json")
+            }
+        }
+        $run
+    }
+
+    function Read-Analyse {
+        param([string]$Map, [string]$Pc = 'PC-01')
+        Get-Content -LiteralPath (Join-Path -Path $Map -ChildPath "$Pc\analysis.json") -Raw | ConvertFrom-Json
+    }
+}
+
+AfterAll {
+    Remove-Variable -Name SpoorTestConfig, SpoorTestAutostart -Scope Global -ErrorAction SilentlyContinue
+    Remove-SpoorTestStub
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Invoke-SpoorAnalysis' {
+    BeforeEach {
+        $global:SpoorTestConfig = New-SpoorTestConfig -OutputPath (Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString()))
+        $global:SpoorTestConfig.Rules = @{ Enabled = @('UserPathExecutable', 'NewSinceBaseline') }
+        Mock -ModuleName Spoor -CommandName Get-SpoorConfig -MockWith { $global:SpoorTestConfig }
+        Mock -ModuleName Spoor -CommandName Write-Information
+        Mock -ModuleName Spoor -CommandName Write-Warning
+    }
+
+    It 'combineert R1 en R2 over hetzelfde bestand tot een kritieke bevinding, in de run-map' {
+        $run = New-AnalyseRun
+        $bevinding = @(Invoke-SpoorAnalysis -RunPath $run)
+        $bevinding.Count | Should -Be 1
+        $bevinding[0].Severity | Should -Be 'Kritiek'
+        $bevinding[0].Subject | Should -Be $script:Malware
+        $bevinding[0].Rules -join ',' | Should -Be 'R1,R2'
+
+        $analyse = Read-Analyse -Map $run
+        $analyse.Severity | Should -Be 'Kritiek'
+        $analyse.RuleResults.Status -join ',' | Should -Be 'OK,OK'
+        $analyse.RuleResults[0].SignalCount | Should -Be 1
+        # De regel heeft Processes niet gekregen, en dat mag niet verborgen blijven
+        $analyse.RuleResults[0].Reason | Should -Be 'collector Processes niet actief'
+        $analyse.Signals.Count | Should -Be 2
+        Test-Path -LiteralPath (Join-Path -Path $global:SpoorTestConfig.Output.Path -ChildPath 'Analyses') | Should -Be $false
+    }
+
+    It 'slaat regels over met de juiste reden: <Wat>' -ForEach @(
+        @{ Wat = 'collector staat uit'; Opties = @{ ZonderAutostarts = $true }; Nr = 0; Reden = 'collector Autostarts niet actief' }
+        @{ Wat = 'collector mislukt'; Opties = @{ StatusAutostarts = 'Fout' }; Nr = 0; Reden = 'collector Autostarts mislukt' }
+        @{ Wat = 'collector overgeslagen'; Opties = @{ StatusAutostarts = 'Overgeslagen' }; Nr = 0; Reden = 'collector Autostarts overgeslagen' }
+        @{ Wat = 'geen baseline'; Opties = @{ ZonderBaseline = $true }; Nr = 1; Reden = 'geen baseline voor PC-01' }
+    ) {
+        $run = New-AnalyseRun @Opties
+        Invoke-SpoorAnalysis -RunPath $run | Out-Null
+        $uitslag = (Read-Analyse -Map $run).RuleResults[$Nr]
+        $uitslag.Status | Should -Be 'Overgeslagen'
+        $uitslag.Reason | Should -Match $Reden
+    }
+
+    It 'zegt niet "geen bevindingen" als geen enkele regel kon draaien' {
+        $run = New-AnalyseRun -ZonderAutostarts -ZonderBaseline
+        @(Invoke-SpoorAnalysis -RunPath $run).Count | Should -Be 0
+        (Read-Analyse -Map $run).Severity | Should -Be 'Niet beoordeeld'
+    }
+
+    It 'gaat door met de andere regels als er een faalt, en gebruikt geen halve resultaten' {
+        Mock -ModuleName Spoor -CommandName Get-SpoorRule -MockWith {
+            $basis = @{ DisplayName = 'x'; Version = '1'; RequiredCollectors = @('Autostarts'); RequiredCollectorsMode = 'All'; UsesBaseline = $false; DefaultOptions = @{}; DefaultWeight = 7; Recommendation = 'r' }
+            $signaal = "[PSCustomObject]@{ RuleId = 'ID'; SubjectType = 'File'; SubjectKey = 'ID'; Title = 't'; Detail = 'd'; MitreAttack = @('T1036'); Evidence = @(); Timestamp = '' }"
+            [PSCustomObject]($basis + @{ Id = 'R1'; Name = 'UserPathExecutable'; ScriptBlock = [scriptblock]::Create("[CmdletBinding()] param(`$Context) $($signaal.Replace('ID', 'R1')); throw 'boem'") })
+            [PSCustomObject]($basis + @{ Id = 'R2'; Name = 'NewSinceBaseline'; ScriptBlock = [scriptblock]::Create("[CmdletBinding()] param(`$Context) $($signaal.Replace('ID', 'R2'))") })
+        }
+        $run = New-AnalyseRun
+        $bevinding = @(Invoke-SpoorAnalysis -RunPath $run 2>$null)
+        $bevinding.SubjectKey | Should -Be 'R2'
+        # Zonder eigen Weight geldt DefaultWeight
+        $bevinding[0].Score | Should -Be 7
+        $uitslagen = (Read-Analyse -Map $run).RuleResults
+        $uitslagen.Status -join ',' | Should -Be 'Fout,OK'
+        $uitslagen[0].Reason | Should -Match 'boem'
+    }
+
+    It 'weigert een signaal dat zich voor een andere regel uitgeeft' {
+        Mock -ModuleName Spoor -CommandName Get-SpoorRule -MockWith {
+            [PSCustomObject]@{ Id = 'R1'; Name = 'UserPathExecutable'; DisplayName = 'x'; Version = '1'; RequiredCollectors = @('Autostarts'); RequiredCollectorsMode = 'All'; UsesBaseline = $false; DefaultOptions = @{}; DefaultWeight = 1; Recommendation = 'r'
+                ScriptBlock = { [CmdletBinding()] param($Context) [PSCustomObject]@{ RuleId = 'R2'; SubjectType = 'File'; SubjectKey = $Context.ComputerName; Title = 't'; Detail = 'd'; MitreAttack = @(); Evidence = @(); Timestamp = '' } }
+            }
+        }
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run 2>$null | Should -BeNullOrEmpty
+        (Read-Analyse -Map $run).RuleResults[0].Reason | Should -Match "RuleId 'R2' in plaats van 'R1'"
+    }
+
+    It 'verplaatst signalen die in de allowlist staan naar Suppressed, met de reden' {
+        $global:SpoorTestConfig.Allowlist = @(@{ Path = '*\updater.exe'; Reason = 'Demo' })
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run | Should -BeNullOrEmpty
+        $analyse = Read-Analyse -Map $run
+        $analyse.Severity | Should -Be 'Geen bevindingen'
+        $analyse.Suppressed.Count | Should -Be 2
+        $analyse.Suppressed[0].Reason | Should -Be 'Demo'
+        $analyse.Suppressed[0].Allowlist.Path | Should -Be '*\updater.exe'
+        $analyse.Signals.Count | Should -Be 0
+    }
+
+    It 'blijft bij een Waarschuwing als enkel R1 onderdrukt is' {
+        $global:SpoorTestConfig.Allowlist = @(@{ Path = '*\updater.exe'; Reason = 'Demo'; Rules = @('R1') })
+        (Invoke-SpoorAnalysis -RunPath (New-AnalyseRun)).Severity | Should -Be 'Waarschuwing'
+    }
+
+    It 'schrijft bij een verzegelde run in Analyses\ en laat de run intact' {
+        $run = New-AnalyseRun
+        $pakket = New-SpoorEvidencePackage -Path $run -Confirm:$false
+        $voor = (Get-ChildItem -LiteralPath $run -Recurse -File | Where-Object { $_.Name -ne 'custody.jsonl' } | Get-FileHash).Hash -join ','
+
+        Invoke-SpoorAnalysis -RunPath $run | Out-Null
+        Invoke-SpoorAnalysis -RunPath $run | Out-Null
+
+        Test-Path -LiteralPath (Join-Path -Path $run -ChildPath 'PC-01\analysis.json') | Should -Be $false
+        (Get-ChildItem -LiteralPath $run -Recurse -File | Where-Object { $_.Name -ne 'custody.jsonl' } | Get-FileHash).Hash -join ',' | Should -Be $voor
+        (Test-SpoorEvidencePackage -Path $run -ExpectedManifestSha256 $pakket.ManifestSha256).IsIntact | Should -Be $true
+
+        # Twee analyses kort na elkaar overschrijven elkaar niet
+        $mappen = @(Get-ChildItem -LiteralPath (Join-Path -Path $global:SpoorTestConfig.Output.Path -ChildPath 'Analyses') -Directory)
+        $mappen.Count | Should -Be 2
+        $mappen[0].Name | Should -Match '^11111111-2222-3333-4444-555555555555_\d{8}-\d{6}'
+        (Read-Analyse -Map $mappen[0].FullName).Severity | Should -Be 'Kritiek'
+
+        $keten = @(Get-Content -LiteralPath (Join-Path -Path $run -ChildPath 'custody.jsonl') | ConvertFrom-Json | Where-Object { $_.Action -eq 'Geanalyseerd' })
+        $keten.Count | Should -Be 2
+        $keten[0].ManifestSha256 | Should -Be $pakket.ManifestSha256
+    }
+
+    It 'beoordeelt enkel de gevraagde pc en weigert een onbekende' {
+        $run = New-AnalyseRun -Pc 'PC-01', 'PC-02'
+        (Invoke-SpoorAnalysis -RunPath $run -ComputerName 'PC-02').ComputerName | Should -Be 'PC-02'
+        Test-Path -LiteralPath (Join-Path -Path $run -ChildPath 'PC-01\analysis.json') | Should -Be $false
+        { Invoke-SpoorAnalysis -RunPath $run -ComputerName 'PC-99' } | Should -Throw -ExpectedMessage '*PC-99*'
+    }
+
+    It 'zet alles in het rapport: risiconiveau, bevinding, ATT&CK-link en regels' {
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run | Out-Null
+        $html = Get-Content -LiteralPath (New-SpoorReport -Path $run).FullName -Raw
+        $html | Should -Match '<p class="risico kritiek">Risiconiveau: Kritiek</p>'
+        $html | Should -Match 'R1 Programma in een gebruikersmap, R2 Nieuw sinds de baseline'
+        $html | Should -Match '<a href="https://attack.mitre.org/techniques/T1036/">T1036</a>'
+        $html | Should -Match 'Aanbeveling: '
+        $html.IndexOf('Risiconiveau') | Should -BeLessThan $html.IndexOf('Verschillen met de baseline')
+    }
+}

@@ -59,7 +59,7 @@ Describe 'Invoke-SpoorCollection' {
         Split-Path -Path $run.Path -Leaf | Should -BeLike "*_$($run.RunId.Substring(0, 8))"
         foreach ($pc in 'PC-01', 'PC-02') {
             @(Get-ChildItem -Path (Join-Path -Path $run.Path -ChildPath $pc) | Sort-Object -Property Name).Name -join ',' |
-                Should -Be 'C1-Snel.json,C6-Traag.json,collection.json'
+                Should -Be 'analysis.json,C1-Snel.json,C6-Traag.json,collection.json'
         }
 
         $envelop = Read-Json $run.Path 'PC-01\C1-Snel.json'
@@ -187,6 +187,25 @@ Describe 'Invoke-SpoorCollection' {
         $run.BaselineChanges.Count | Should -Be 0
     }
 
+    It 'analyseert voor het verzegelen, zodat analysis.json in het manifest staat' {
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01'
+        (Read-Json $run.Path 'manifest.json').Files.RelativePath | Should -Contain 'PC-01/analysis.json'
+        (Test-SpoorEvidencePackage -Path $run.Path).IsIntact | Should -Be $true
+        @($run.Findings).Count | Should -Be 0
+    }
+
+    It 'analyseert niet met -NoAnalysis, en het rapport vermeldt dat' {
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01' -NoAnalysis
+        Test-Path -LiteralPath (Join-Path -Path $run.Path -ChildPath 'PC-01\analysis.json') | Should -Be $false
+        Get-Content -LiteralPath $run.ReportPath -Raw | Should -Match 'Niet geanalyseerd'
+    }
+
+    It 'verzegelt het bewijs ook als de analyse mislukt' {
+        Mock -ModuleName Spoor -CommandName Invoke-SpoorComputerAnalysis -MockWith { throw 'analyse stuk' }
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01' 2>$null
+        $run.ManifestSha256 | Should -Match '^[0-9A-F]{64}$'
+    }
+
     It 'slaat rapport en pakket over met -NoPackage' {
         $run = Invoke-SpoorCollection -ComputerName 'PC-01' -NoPackage
         $run.ReportPath | Should -BeNullOrEmpty
@@ -202,9 +221,9 @@ Describe 'Invoke-SpoorCollection' {
         $run.ManifestSha256 | Should -Match '^[0-9A-F]{64}$'
     }
 
-    It 'noemt geen enkele bestaande collector in de code van de kern' {
+    It 'noemt geen enkele bestaande collector of regel in de code van de kern' {
         $bron = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor'
-        $namen = (Get-ChildItem -Path (Join-Path -Path $bron -ChildPath 'Collectors') -Directory).Name
+        $namen = (Get-ChildItem -Path (Join-Path -Path $bron -ChildPath 'Collectors'), (Join-Path -Path $bron -ChildPath 'Rules') -Directory).Name
         $gevonden = foreach ($bestand in Get-ChildItem -Path (Join-Path -Path $bron -ChildPath 'Public'), (Join-Path -Path $bron -ChildPath 'Private') -Filter '*.ps1') {
             $tokens = $null
             [System.Management.Automation.Language.Parser]::ParseFile($bestand.FullName, [ref]$tokens, [ref]$null) | Out-Null
