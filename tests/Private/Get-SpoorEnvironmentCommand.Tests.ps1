@@ -15,6 +15,20 @@ Describe 'Get-SpoorEnvironmentCommand' {
         }
     }
 
+    It 'koppelt de operatie <Operatie> aan <Functie>' -ForEach @(
+        @{ Operatie = 'InitializeVault'; Functie = 'Initialize-SpoorWorkgroupVault' }
+        @{ Operatie = 'Register'; Functie = 'Register-SpoorWorkgroupClient' }
+        @{ Operatie = 'Unregister'; Functie = 'Unregister-SpoorWorkgroupClient' }
+        @{ Operatie = 'NewSession'; Functie = 'New-SpoorWorkgroupSession' }
+        @{ Operatie = 'TestConnection'; Functie = 'Test-SpoorWorkgroupConnection' }
+    ) {
+        $naam = InModuleScope -ModuleName Spoor -Parameters @{ Operatie = $Operatie } {
+            param($Operatie)
+            (Get-SpoorEnvironmentCommand -Environment 'Workgroup' -Operation $Operatie).Name
+        }
+        $naam | Should -Be $Functie
+    }
+
     It 'gooit een duidelijke fout wanneer de omgeving de operatie niet ondersteunt' {
         InModuleScope -ModuleName Spoor {
             { Get-SpoorEnvironmentCommand -Environment 'NietBestaandeOmgeving' -Operation 'NewClientPackage' } |

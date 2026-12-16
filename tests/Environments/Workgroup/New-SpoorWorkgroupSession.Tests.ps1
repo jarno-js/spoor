@@ -1,0 +1,120 @@
+BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Helpers\SpoorTestHelpers.ps1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\src\Spoor\Spoor.psm1') -Force
+
+    function Invoke-Sessie {
+        param([hashtable]$Extra = @{}, [string[]]$ComputerName = 'PC-01')
+        $parameters = @{ Config = $script:Config; ComputerName = $ComputerName } + $Extra
+        InModuleScope -ModuleName Spoor -Parameters @{ P = $parameters } { param($P) New-SpoorWorkgroupSession @P }
+    }
+}
+
+AfterAll {
+    Remove-SpoorTestStub
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'New-SpoorWorkgroupSession' {
+    BeforeEach {
+        $script:Uitvoer = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        $script:Config = New-SpoorTestConfig -OutputPath $script:Uitvoer
+        New-SpoorTestClientFile -OutputPath $script:Uitvoer | Out-Null
+        Mock -ModuleName Spoor -CommandName Write-SpoorLog
+        Mock -ModuleName Spoor -CommandName Test-SpoorWorkgroupSecret -MockWith { $true }
+        Mock -ModuleName Spoor -CommandName Get-Secret -MockWith { [pscredential]::new('PC-01\spoor-admin', [securestring]::new()) }
+        Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress -MockWith { '192.168.1.21' }
+        Mock -ModuleName Spoor -CommandName New-PSSession -MockWith { [PSCustomObject]@{ Doel = "$ComputerName" } }
+    }
+
+    It 'verbindt op naam via HTTPS, met de poort uit de registratie en de credential uit de kluis' {
+        (Invoke-Sessie).Doel | Should -Be 'PC-01'
+        Should -Invoke -ModuleName Spoor -CommandName Get-Secret -Times 1 -Exactly -ParameterFilter { $Name -eq 'Spoor-PC-01' -and $Vault -eq 'Spoor' }
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 1 -Exactly -ParameterFilter {
+            $UseSSL -and $Port -eq 5986 -and $Credential.UserName -eq 'PC-01\spoor-admin'
+        }
+    }
+
+    It 'gebruikt het eerste IP-adres uit de registratie als de naam niet gevonden wordt' {
+        Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress
+        (Invoke-Sessie).Doel | Should -Be '192.168.1.21'
+    }
+
+    It 'schakelt de certificaatcontrole nooit uit en past de timeout toe' {
+        Invoke-Sessie -Extra @{ TimeoutSeconds = 7 } | Out-Null
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 1 -Exactly -ParameterFilter {
+            -not $SessionOption.SkipCACheck -and -not $SessionOption.SkipCNCheck -and -not $SessionOption.SkipRevocationCheck -and
+            $SessionOption.OpenTimeout.TotalSeconds -eq 7 -and $SessionOption.OperationTimeout.TotalSeconds -eq 7
+        }
+    }
+
+    It 'gebruikt -SkipCACheck of -SkipCNCheck nergens in de code van de module' {
+        $bron = Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\src\Spoor'
+        $gevonden = foreach ($bestand in Get-ChildItem -Path $bron -Filter '*.ps1' -Recurse) {
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($bestand.FullName, [ref]$tokens, [ref]$null) | Out-Null
+            # Commentaar telt niet mee: daar staat net uitgelegd waarom het niet mag
+            $tokens | Where-Object { $_.Kind -ne 'Comment' -and $_.Text -match 'SkipC[AN]Check' }
+        }
+        $gevonden | Should -BeNullOrEmpty
+    }
+
+    It 'geeft een duidelijke, niet-stoppende fout als het <_> ontbreekt' -ForEach @('secret', 'registratiebestand') {
+        if ($_ -eq 'secret') {
+            Mock -ModuleName Spoor -CommandName Test-SpoorWorkgroupSecret -MockWith { $false }
+        } else {
+            $script:Config.Output.Path = Join-Path -Path $TestDrive -ChildPath 'lege-map'
+        }
+        $uitvoer = @(Invoke-Sessie 2>&1)
+        $uitvoer.Count | Should -Be 1
+        $uitvoer[0] | Should -BeOfType ([System.Management.Automation.ErrorRecord])
+        $uitvoer[0].Exception.Message | Should -Be 'PC-01 is niet geregistreerd, voer Register-SpoorClient uit.'
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 0
+    }
+
+    It 'gaat door met de volgende pc als er een faalt, en geeft de vertaalde melding' {
+        New-SpoorTestClientFile -OutputPath $script:Uitvoer -ComputerName 'PC-02' | Out-Null
+        # Enkel PC-01 gebruikt hier zijn IP-adres, zodat de mock de twee pc's kan onderscheiden
+        Mock -ModuleName Spoor -CommandName New-PSSession -ParameterFilter { "$ComputerName" -eq 'PC-01' } -MockWith {
+            throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('x'), 'AccessDenied,PSSessionOpenFailed', 'OpenError', $null)
+        }
+        $uitvoer = @(Invoke-Sessie -ComputerName 'PC-01', 'PC-02' 2>&1)
+        $fouten = @($uitvoer | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+        $fouten.Count | Should -Be 1
+        $fouten[0].Exception.Message | Should -Match '^Toegang geweigerd op PC-01'
+        @($uitvoer | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }).Doel | Should -Be 'PC-02'
+    }
+}
+
+Describe 'ConvertTo-SpoorWorkgroupConnectionError' {
+    It 'vertaalt <Id> met tekst "<Tekst>" naar een melding over: <Verwacht>' -ForEach @(
+        @{ Id = 'CannotConnect,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'is niet bereikbaar.*firewallregel' }
+        @{ Id = 'ComputerNotFound,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'is niet bereikbaar.*firewallregel' }
+        @{ Id = 'WinRMOperationTimeout,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'is niet bereikbaar.*firewallregel' }
+        @{ Id = '12002,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'is niet bereikbaar.*firewallregel' }
+        @{ Id = '12175,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'certificaat.*Register-SpoorClient' }
+        @{ Id = '12038,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'certificaat.*Register-SpoorClient' }
+        @{ Id = 'AccessDenied,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'Toegang geweigerd.*-ResetPassword' }
+        @{ Id = 'LogonFailure,PSSessionOpenFailed'; Tekst = 'x'; Verwacht = 'Toegang geweigerd.*-ResetPassword' }
+        @{ Id = 'Iets'; Tekst = 'Access is denied.'; Verwacht = 'Toegang geweigerd.*-ResetPassword' }
+        @{ Id = 'Iets'; Tekst = 'The SSL certificate is signed by an unknown certificate authority.'; Verwacht = 'certificaat.*Register-SpoorClient' }
+        @{ Id = 'Iets'; Tekst = 'The operation has timed out.'; Verwacht = 'is niet bereikbaar.*firewallregel' }
+        @{ Id = 'Iets'; Tekst = 'iets heel anders'; Verwacht = 'mislukt \(Iets\): iets heel anders' }
+    ) {
+        $fout = [System.Management.Automation.ErrorRecord]::new([System.Exception]::new($Tekst), $Id, 'OpenError', $null)
+        $melding = InModuleScope -ModuleName Spoor -Parameters @{ Fout = $fout } { param($Fout) ConvertTo-SpoorWorkgroupConnectionError -ErrorRecord $Fout -ComputerName 'PC-01' }
+        $melding | Should -Match 'PC-01'
+        $melding | Should -Match $Verwacht
+    }
+
+    It 'herkent de numerieke foutcode <Code> van een echte remoting-fout' -ForEach @(
+        @{ Code = -2144108526; Verwacht = 'is niet bereikbaar' }
+        @{ Code = 5; Verwacht = 'Toegang geweigerd' }
+        @{ Code = -2147012721; Verwacht = 'Het certificaat' } # 0x80072F8F: 12175 verpakt als HRESULT
+    ) {
+        $uitzondering = [System.Management.Automation.Remoting.PSRemotingTransportException]::new('x')
+        $uitzondering.ErrorCode = $Code
+        $fout = [System.Management.Automation.ErrorRecord]::new($uitzondering, 'PSSessionOpenFailed', 'OpenError', $null)
+        InModuleScope -ModuleName Spoor -Parameters @{ Fout = $fout } { param($Fout) ConvertTo-SpoorWorkgroupConnectionError -ErrorRecord $Fout -ComputerName 'PC-01' } |
+            Should -Match $Verwacht
+    }
+}

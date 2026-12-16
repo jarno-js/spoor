@@ -154,6 +154,27 @@ Describe 'Test-SpoorConfig' {
         $resultaat.IsValid | Should -Be $true
     }
 
+    It 'keurt een geldige Secrets.VaultName goed' {
+        $config = New-GeldigeTestConfig
+        $config.Secrets = @{ VaultName = 'Spoor' }
+        (Test-SpoorConfig -Config $config).IsValid | Should -Be $true
+    }
+
+    It 'meldt een ongeldige sleutel <Sleutel>: <Melding>' -ForEach @(
+        @{ Sleutel = 'Secrets'; Waarde = 'tekst'; Melding = 'Secrets moet een hashtable' }
+        @{ Sleutel = 'Secrets'; Waarde = @{ VaultName = '' }; Melding = 'Secrets.VaultName' }
+        @{ Sleutel = 'Secrets'; Waarde = @{ VaultName = 'Spoor?' }; Melding = 'geen geldige kluisnaam' }
+        @{ Sleutel = 'Output'; Waarde = 'tekst'; Melding = 'Output moet een hashtable' }
+        @{ Sleutel = 'Output'; Waarde = @{}; Melding = 'Output.Path ontbreekt' }
+        @{ Sleutel = 'Logging'; Waarde = @{ Level = 'Info'; RetentionDays = 30 }; Melding = 'Logging.Path ontbreekt' }
+    ) {
+        $config = New-GeldigeTestConfig
+        $config[$Sleutel] = $Waarde
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be $false
+        ($resultaat.Errors -join ' ') | Should -Match $Melding
+    }
+
     It 'meldt alle fouten tegelijk bij meerdere problemen' {
         $config = New-GeldigeTestConfig
         $config.ManagementHost.IPAddress = 'ongeldig'
