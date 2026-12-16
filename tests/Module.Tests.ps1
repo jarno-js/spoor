@@ -2,7 +2,7 @@ BeforeAll {
     $script:ManifestPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psd1'
     $script:ModulePath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psm1'
     $script:SrcPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src'
-    $script:VerwachteFuncties = @('Get-SpoorConfig', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient')
+    $script:VerwachteFuncties = @('Get-SpoorConfig', 'Invoke-SpoorCollection', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient')
 
     Import-Module -Name $script:ModulePath -Force
 }
@@ -35,7 +35,7 @@ Describe 'Spoor-modulemanifest' {
 }
 
 Describe 'Comment-based help' {
-    It 'heeft volledige help voor <_>' -ForEach @('Get-SpoorConfig', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient') {
+    It 'heeft volledige help voor <_>' -ForEach @('Get-SpoorConfig', 'Invoke-SpoorCollection', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient') {
         $help = Get-Help -Name $_ -ErrorAction Stop
         $help.Synopsis | Should -Not -BeNullOrEmpty
         $help.Description | Should -Not -BeNullOrEmpty

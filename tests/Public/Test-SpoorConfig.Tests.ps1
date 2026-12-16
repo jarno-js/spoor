@@ -154,6 +154,33 @@ Describe 'Test-SpoorConfig' {
         $resultaat.IsValid | Should -Be $true
     }
 
+    It 'meldt een onbekende collector met de lijst van beschikbare (dynamisch opgevraagd)' {
+        Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith {
+            [PSCustomObject]@{ Name = 'Alfa'; DefaultOptions = @{} }
+            [PSCustomObject]@{ Name = 'Beta'; DefaultOptions = @{} }
+        }
+        $config = New-GeldigeTestConfig
+        $config.Collectors.Enabled = @('Alfa', 'Bestaatniet')
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.Errors.Count | Should -Be 1
+        $resultaat.Errors[0] | Should -Match "'Bestaatniet'.*Beschikbare collectors: Alfa, Beta"
+    }
+
+    It 'controleert Collectors.Options: <Melding>' -ForEach @(
+        @{ Opties = 'tekst'; Melding = 'Collectors.Options moet een hashtable' }
+        @{ Opties = @{ Gamma = @{} }; Melding = "onbekende collector 'Gamma'" }
+        @{ Opties = @{ Alfa = 'tekst' }; Melding = 'Collectors.Options.Alfa moet een hashtable' }
+        @{ Opties = @{ Alfa = @{ Tikfout = 1 } }; Melding = "optie 'Tikfout' niet.*MetHash" }
+        @{ Opties = @{ Alfa = @{ MetHash = $false } }; Melding = '' }
+    ) {
+        Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith { [PSCustomObject]@{ Name = 'Alfa'; DefaultOptions = @{ MetHash = $true } } }
+        $config = New-GeldigeTestConfig
+        $config.Collectors = @{ Enabled = @('Alfa'); Options = $Opties }
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be ($Melding -eq '')
+        ($resultaat.Errors -join ' ') | Should -Match $Melding
+    }
+
     It 'keurt een geldige Secrets.VaultName goed' {
         $config = New-GeldigeTestConfig
         $config.Secrets = @{ VaultName = 'Spoor' }

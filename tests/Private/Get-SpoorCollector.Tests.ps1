@@ -1,0 +1,145 @@
+BeforeAll {
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
+
+    # Maakt een nep-collector op schijf. $Wijziging overschrijft velden; $null verwijdert een veld.
+    function New-TestCollector {
+        param(
+            [string]$Map,
+            [string]$Naam,
+            [hashtable]$Wijziging = @{},
+            [string]$Script = '[CmdletBinding()] param([hashtable]$Options) [PSCustomObject]@{ Waarde = 1 }'
+        )
+        $velden = [ordered]@{
+            Id = "'C1'"; Name = "'$Naam'"; DisplayName = "'Test'"; Description = "'Test'"; Order = '10'
+            RequiresAdmin = '$false'; Version = "'1.0.0'"; DefaultOptions = '@{ A = 1; B = 2 }'
+        }
+        foreach ($sleutel in $Wijziging.Keys) {
+            if ($null -eq $Wijziging[$sleutel]) { $velden.Remove($sleutel) } else { $velden[$sleutel] = $Wijziging[$sleutel] }
+        }
+        $pad = Join-Path -Path $Map -ChildPath $Naam
+        New-Item -ItemType Directory -Path $pad -Force | Out-Null
+        $regels = foreach ($sleutel in $velden.Keys) { "    $sleutel = $($velden[$sleutel])" }
+        "@{`n$($regels -join "`n")`n}" | Set-Content -Path (Join-Path -Path $pad -ChildPath 'Collector.psd1')
+        if ($Script) { $Script | Set-Content -Path (Join-Path -Path $pad -ChildPath 'Collect.ps1') }
+    }
+
+    function Invoke-Loader {
+        param([string[]]$Name)
+        InModuleScope -ModuleName Spoor -Parameters @{ Pad = $script:Map; Naam = $Name } {
+            param($Pad, $Naam)
+            Get-SpoorCollector -Path $Pad -Name $Naam
+        }
+    }
+}
+
+AfterAll {
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Get-SpoorCollector' {
+    BeforeEach {
+        $script:Map = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path $script:Map | Out-Null
+        Mock -ModuleName Spoor -CommandName Write-SpoorLog
+    }
+
+    It 'laadt een geldige collector met alle velden en een uitvoerbaar scriptblock' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa'
+        $collector = Invoke-Loader
+        $collector.Id | Should -Be 'C1'
+        $collector.Name | Should -Be 'Alfa'
+        $collector.Order | Should -Be 10
+        $collector.RequiresAdmin | Should -Be $false
+        $collector.DefaultOptions.A | Should -Be 1
+        $collector.ScriptBlock | Should -BeOfType ([scriptblock])
+        (& $collector.ScriptBlock -Options @{}).Waarde | Should -Be 1
+        $collector.Path | Should -BeLike '*Alfa'
+    }
+
+    It 'sorteert numeriek op Order, niet op mapnaam' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa' -Wijziging @{ Order = '100' }
+        New-TestCollector -Map $script:Map -Naam 'Beta' -Wijziging @{ Id = "'C2'"; Order = '9' }
+        New-TestCollector -Map $script:Map -Naam 'Gamma' -Wijziging @{ Id = "'C3'"; Order = '20' }
+        (Invoke-Loader).Name -join ',' | Should -Be 'Beta,Gamma,Alfa'
+    }
+
+    It 'filtert op naam' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa'
+        New-TestCollector -Map $script:Map -Naam 'Beta' -Wijziging @{ Id = "'C2'" }
+        (Invoke-Loader -Name 'Beta').Name | Should -Be 'Beta'
+    }
+
+    It 'geeft DefaultOptions een lege hashtable als het veld ontbreekt' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa' -Wijziging @{ DefaultOptions = $null }
+        $collector = Invoke-Loader
+        $collector.DefaultOptions | Should -BeOfType ([hashtable])
+        $collector.DefaultOptions.Count | Should -Be 0
+    }
+
+    It 'slaat een ongeldige collector over met een waarschuwing en laadt de rest: <Reden>' -ForEach @(
+        @{ Reden = 'ontbrekend veld'; Wijziging = @{ Version = $null }; Melding = "'Version' ontbreekt" }
+        @{ Reden = 'dubbele Id'; Wijziging = @{ Id = "'C1'" }; Melding = 'al door een andere collector' }
+        @{ Reden = 'ongeldige Id'; Wijziging = @{ Id = "'X9'" }; Melding = "'X9' is ongeldig" }
+        @{ Reden = 'Name anders dan de map'; Wijziging = @{ Name = "'Anders'" }; Melding = 'mapnaam' }
+        @{ Reden = 'Order geen getal'; Wijziging = @{ Order = "'tien'" }; Melding = 'geheel getal' }
+        @{ Reden = 'RequiresAdmin geen bool'; Wijziging = @{ RequiresAdmin = "'nee'" }; Melding = 'RequiresAdmin' }
+        @{ Reden = 'ontbrekende Collect.ps1'; Script = ''; Melding = 'Collect.ps1 ontbreekt' }
+        @{ Reden = 'geen param met Options'; Script = 'param($Iets) 1'; Melding = 'param-blok' }
+        @{ Reden = 'syntaxfout'; Script = 'param($Options) if ('; Melding = 'syntaxfout' }
+    ) {
+        New-TestCollector -Map $script:Map -Naam 'Alfa'
+        $parameters = @{ Wijziging = @{ Id = "'C2'" } }
+        if ($_.ContainsKey('Wijziging')) { foreach ($sleutel in $_.Wijziging.Keys) { $parameters.Wijziging[$sleutel] = $_.Wijziging[$sleutel] } }
+        if ($_.ContainsKey('Script')) { $parameters.Script = $_.Script }
+        New-TestCollector -Map $script:Map -Naam 'Kapot' @parameters
+
+        (Invoke-Loader).Name | Should -Be 'Alfa'
+        Should -Invoke -ModuleName Spoor -CommandName Write-SpoorLog -Times 1 -Exactly -ParameterFilter {
+            $Level -eq 'Warning' -and $Message -like "*Kapot*$Melding*"
+        }
+    }
+
+    It 'slaat een map zonder Collector.psd1 over' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa'
+        New-Item -ItemType Directory -Path (Join-Path -Path $script:Map -ChildPath 'Leeg') | Out-Null
+        (Invoke-Loader).Name | Should -Be 'Alfa'
+    }
+
+    It 'vindt de meegeleverde collectors, allemaal geldig en met de meest vluchtige eerst' {
+        $collectors = InModuleScope -ModuleName Spoor { Get-SpoorCollector }
+        $aantalMappen = @(Get-ChildItem -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Collectors') -Directory).Count
+        $collectors.Count | Should -Be $aantalMappen
+        $collectors.Name.IndexOf('Processes') | Should -BeLessThan $collectors.Name.IndexOf('System')
+        Should -Invoke -ModuleName Spoor -CommandName Write-SpoorLog -Times 0
+    }
+}
+
+Describe 'Test-SpoorCollectorDefinition' {
+    It 'meldt alle fouten tegelijk' {
+        $resultaat = InModuleScope -ModuleName Spoor -Parameters @{ Pad = $TestDrive } {
+            param($Pad)
+            Test-SpoorCollectorDefinition -Definition @{ Id = 'fout'; Order = 'x' } -Path $Pad
+        }
+        $resultaat.IsValid | Should -Be $false
+        $resultaat.Errors.Count | Should -BeGreaterThan 5
+    }
+}
+
+Describe 'Get-SpoorCollectorOption' {
+    It 'overschrijft enkel de opgegeven sleutels en wijzigt de standaardwaarden zelf niet' {
+        InModuleScope -ModuleName Spoor {
+            $collector = [PSCustomObject]@{ Name = 'Alfa'; DefaultOptions = @{ A = 1; B = 2 } }
+            $opties = Get-SpoorCollectorOption -Collector $collector -Config @{ Collectors = @{ Enabled = @('Alfa'); Options = @{ Alfa = @{ B = 99 } } } }
+            $opties.A | Should -Be 1
+            $opties.B | Should -Be 99
+            $collector.DefaultOptions.B | Should -Be 2
+        }
+    }
+
+    It 'geeft de standaardwaarden terug zonder Collectors.Options' {
+        InModuleScope -ModuleName Spoor {
+            $collector = [PSCustomObject]@{ Name = 'Alfa'; DefaultOptions = @{ A = 1 } }
+            (Get-SpoorCollectorOption -Collector $collector -Config @{ Collectors = @{ Enabled = @('Alfa') } }).A | Should -Be 1
+        }
+    }
+}

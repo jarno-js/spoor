@@ -1,0 +1,146 @@
+BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorTestHelpers.ps1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
+
+    function New-NepCollector {
+        param([string]$Id, [string]$Naam, [int]$Order, [string]$Script)
+        [PSCustomObject]@{
+            Id = $Id; Name = $Naam; DisplayName = $Naam; Description = ''; Order = $Order; RequiresAdmin = $false
+            Version = '1.0.0'; DefaultOptions = @{}; Path = ''
+            ScriptBlock = [scriptblock]::Create("[CmdletBinding()] param([hashtable]`$Options) $Script")
+        }
+    }
+
+    function Read-Json {
+        param([string]$Run, [string]$Pad)
+        Get-Content -Path (Join-Path -Path $Run -ChildPath $Pad) -Raw | ConvertFrom-Json
+    }
+}
+
+AfterAll {
+    Remove-Variable -Name SpoorTestConfig, SpoorTestCollectors, SpoorTestDodePc, SpoorTestSessie -Scope Global -ErrorAction SilentlyContinue
+    Remove-SpoorTestStub
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Invoke-SpoorCollection' {
+    BeforeEach {
+        $global:SpoorTestConfig = New-SpoorTestConfig -OutputPath (Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString()))
+        $global:SpoorTestConfig.Collectors = @{ Enabled = @('Traag', 'Snel') }
+        $global:SpoorTestCollectors = @(
+            New-NepCollector 'C1' 'Snel' 10 '[PSCustomObject]@{ A = 1 }; [PSCustomObject]@{ A = 2 }'
+            New-NepCollector 'C6' 'Traag' 90 '[PSCustomObject]@{ CurrentTimeUtc = [datetime]::UtcNow.AddSeconds(120).ToString("o") }'
+            New-NepCollector 'C9' 'NietGekozen' 95 'throw "mag niet draaien"'
+        )
+        $global:SpoorTestDodePc = @()
+        $global:SpoorTestSessie = [System.Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([System.Management.Automation.Runspaces.PSSession])
+
+        Mock -ModuleName Spoor -CommandName Get-SpoorConfig -MockWith { $global:SpoorTestConfig }
+        Mock -ModuleName Spoor -CommandName Write-Information
+        Mock -ModuleName Spoor -CommandName Write-Warning
+        Mock -ModuleName Spoor -CommandName Write-Progress
+        Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith { $global:SpoorTestCollectors }
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
+            {
+                [CmdletBinding()] param([hashtable]$Config, [string]$ComputerName)
+                if ($ComputerName -in $global:SpoorTestDodePc) { Write-Error "$ComputerName is niet bereikbaar." } else { $global:SpoorTestSessie }
+            }
+        } -ParameterFilter { $Operation -eq 'NewSession' }
+        # "Remote" uitvoeren betekent hier: gewoon lokaal het meegestuurde scriptblock draaien
+        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith { & $ScriptBlock -Options $ArgumentList[0] }
+        Mock -ModuleName Spoor -CommandName Remove-PSSession
+    }
+
+    It 'maakt per pc een map met per collector een JSON-bestand en een collection.json' {
+        $run = Invoke-SpoorCollection
+
+        $run.Path | Should -Match 'Collections\\\d{8}-\d{6}_[0-9a-f]{8}$'
+        Split-Path -Path $run.Path -Leaf | Should -BeLike "*_$($run.RunId.Substring(0, 8))"
+        foreach ($pc in 'PC-01', 'PC-02') {
+            @(Get-ChildItem -Path (Join-Path -Path $run.Path -ChildPath $pc) | Sort-Object -Property Name).Name -join ',' |
+                Should -Be 'C1-Snel.json,C6-Traag.json,collection.json'
+        }
+
+        $envelop = Read-Json $run.Path 'PC-01\C1-Snel.json'
+        $envelop.ItemCount | Should -Be 2
+        $envelop.Data[1].A | Should -Be 2
+
+        $overzicht = Read-Json $run.Path 'PC-01\collection.json'
+        $overzicht.RunId | Should -Be $run.RunId
+        $overzicht.Status | Should -Be 'OK'
+        $overzicht.ManagementHost.ComputerName | Should -Be $env:COMPUTERNAME
+        $overzicht.Collectors[0].Status | Should -Be 'OK'
+        $overzicht.Collectors[0].ItemCount | Should -Be 2
+        $run.Results.Count | Should -Be 4
+    }
+
+    It 'volgt de volgorde van Order en niet die van de configuratie' {
+        (Invoke-SpoorCollection -ComputerName 'PC-01').Results.Collector -join ',' | Should -Be 'Snel,Traag'
+    }
+
+    It 'berekent de klokafwijking en waarschuwt boven 60 seconden' {
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01'
+        (Read-Json $run.Path 'PC-01\collection.json').ClockOffsetSeconds | Should -BeGreaterThan 115
+        (Read-Json $run.Path 'PC-01\collection.json').ClockOffsetSeconds | Should -BeLessThan 121
+        Should -Invoke -ModuleName Spoor -CommandName Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -match 'klok van PC-01' }
+    }
+
+    It 'gaat door met de volgende pc als een sessie niet lukt, en legt dat vast' {
+        $global:SpoorTestDodePc = @('PC-01')
+        $run = Invoke-SpoorCollection
+        $run.Results[0].ComputerName | Should -Be 'PC-01'
+        $run.Results[0].Status | Should -Be 'Fout'
+        $run.Results[0].Message | Should -Match 'niet bereikbaar'
+        @($run.Results | Where-Object { $_.ComputerName -eq 'PC-02' -and $_.Status -eq 'OK' }).Count | Should -Be 2
+        (Read-Json $run.Path 'PC-01\collection.json').Status | Should -Be 'Fout'
+        Should -Invoke -ModuleName Spoor -CommandName Remove-PSSession -Times 1 -Exactly
+    }
+
+    It 'gaat door met de volgende collector als er een faalt' {
+        $global:SpoorTestCollectors[0] = New-NepCollector 'C1' 'Snel' 10 'throw "boem"'
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01'
+        $run.Results.Status -join ',' | Should -Be 'Fout,OK'
+        (Read-Json $run.Path 'PC-01\C1-Snel.json').Message | Should -Match 'boem'
+        (Read-Json $run.Path 'PC-01\collection.json').Status | Should -Be 'Onvolledig'
+    }
+
+    It 'sluit elke sessie, ook als er onverwacht iets misgaat' {
+        Mock -ModuleName Spoor -CommandName Invoke-SpoorCollectorRun -MockWith { throw 'onverwacht' }
+        $run = Invoke-SpoorCollection
+        Should -Invoke -ModuleName Spoor -CommandName Remove-PSSession -Times 2 -Exactly
+        $run.Results.Status | Should -Not -Contain 'OK'
+    }
+
+    It 'werkt met maar een collector; zonder tijd blijft de klokafwijking leeg' {
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01' -Collector 'Snel'
+        @($run.Results).Count | Should -Be 1
+        $overzicht = Read-Json $run.Path 'PC-01\collection.json'
+        @($overzicht.Collectors).Count | Should -Be 1
+        $overzicht.ClockOffsetSeconds | Should -BeNullOrEmpty
+        Test-Path -Path (Join-Path -Path $run.Path -ChildPath 'PC-01\C6-Traag.json') | Should -Be $false
+    }
+
+    It 'verzamelt met -Local op deze pc, zonder sessie' {
+        $run = Invoke-SpoorCollection -Local
+        $run.Results[0].ComputerName | Should -Be $env:COMPUTERNAME
+        Test-Path -Path (Join-Path -Path $run.Path -ChildPath "$env:COMPUTERNAME\C1-Snel.json") | Should -Be $true
+        Should -Invoke -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -Times 0
+        Should -Invoke -ModuleName Spoor -CommandName Invoke-Command -Times 0
+    }
+
+    It 'weigert een onbekende collector en toont welke er wel zijn' {
+        { Invoke-SpoorCollection -Collector 'Bestaatniet' } | Should -Throw -ExpectedMessage '*Bestaatniet*Beschikbaar: Snel, Traag*'
+    }
+
+    It 'noemt geen enkele bestaande collector in de code van de kern' {
+        $bron = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor'
+        $namen = (Get-ChildItem -Path (Join-Path -Path $bron -ChildPath 'Collectors') -Directory).Name
+        $gevonden = foreach ($bestand in Get-ChildItem -Path (Join-Path -Path $bron -ChildPath 'Public'), (Join-Path -Path $bron -ChildPath 'Private') -Filter '*.ps1') {
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($bestand.FullName, [ref]$tokens, [ref]$null) | Out-Null
+            # Commentaar (voorbeelden in de help) telt niet mee
+            $tokens | Where-Object { $_.Kind -ne 'Comment' -and $_.Text.Trim("'", '"') -in $namen } | ForEach-Object { "$($bestand.Name): $($_.Text)" }
+        }
+        $gevonden | Should -BeNullOrEmpty
+    }
+}
