@@ -24,7 +24,7 @@
             if (-not $ZonderBaseline) {
                 [PSCustomObject]@{
                     ComputerName = $naam; Status = 'OK'; Message = ''; Skipped = @()
-                    Changes = @([PSCustomObject]@{ CollectorId = 'C2'; CollectorName = 'Autostarts'; ChangeType = 'Nieuw'; Key = 'logon|updater'; Changes = @(); Before = $null; After = $autostart })
+                    Changes = @([PSCustomObject]@{ CollectorId = 'C2'; CollectorName = 'Autostarts'; ChangeType = 'Nieuw'; Key = 'logon|updater'; Summary = 'Updater'; Changes = @(); Before = $null; After = $autostart })
                 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path -Path $run -ChildPath "$naam\baseline-diff.json")
             }
         }

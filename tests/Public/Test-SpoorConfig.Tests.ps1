@@ -320,4 +320,56 @@ Describe 'Test-SpoorConfig - Environment.psd1' {
             $fouten | Should -Match 'TrustedPublishers moet een lijst'
         }
     }
+
+    Context 'Regels, allowlist en analyse' {
+        It 'weigert een onbekende regel en toont welke er wel zijn' {
+            $config = New-GeldigeTestConfig
+            $config.Rules.Enabled = @('Bestaatniet')
+            (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match "De regel 'Bestaatniet' in Rules.Enabled bestaat niet\. Beschikbare regels: UserPathExecutable"
+        }
+
+        It 'vindt een tikfout in een optie van een regel' {
+            $config = New-GeldigeTestConfig
+            $config.Rules = @{ Enabled = @('UserPathExecutable'); Options = @{ UserPathExecutable = @{ UnsignedWeigt = 3 }; Foute = @{} } }
+            $fouten = (Test-SpoorConfig -Config $config).Errors -join ' '
+            $fouten | Should -Match "kent de optie 'UnsignedWeigt' niet\. Beschikbare opties: .*UnsignedWeight"
+            $fouten | Should -Match "onbekende regel 'Foute'"
+        }
+
+        It 'legt bij de oude vorm van Allowlist uit hoe het nu moet' {
+            $config = New-GeldigeTestConfig
+            $config.Allowlist = @{ Publishers = @('Discord Inc.'); Paths = @(); Hashes = @() }
+            (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match "oude vorm.*Voorbeeld: Allowlist = @\( @\{ Publisher = .*Reason ="
+        }
+
+        It 'aanvaardt geldige uitzonderingen' {
+            $config = New-GeldigeTestConfig
+            $config.Allowlist = @(@{ Publisher = 'X'; Reason = 'r' }, @{ Path = 'C:\A\*'; Reason = 'r'; Rules = @('R1') }, @{ Sha256 = ('a' * 64); Reason = 'r' })
+            (Test-SpoorConfig -Config $config).Errors | Should -BeNullOrEmpty
+        }
+
+        It 'weigert een uitzondering: <Wat>' -ForEach @(
+            @{ Wat = 'zonder Reason'; Regel = @{ Publisher = 'X' }; Fout = 'Reason ontbreekt' }
+            @{ Wat = 'met een lege Reason'; Regel = @{ Publisher = 'X'; Reason = ' ' }; Fout = 'Reason ontbreekt' }
+            @{ Wat = 'zonder criterium'; Regel = @{ Reason = 'r' }; Fout = 'minstens Publisher, Path of Sha256' }
+            @{ Wat = 'met een tikfout'; Regel = @{ Publisher = 'X'; Reason = 'r'; Pad = 'C:\x' }; Fout = "sleutel 'Pad' bestaat niet" }
+            @{ Wat = 'met een foute hash'; Regel = @{ Sha256 = 'abc'; Reason = 'r' }; Fout = '64 hexadecimale' }
+            @{ Wat = 'die alles onderdrukt'; Regel = @{ Path = 'C:\*'; Reason = 'r' }; Fout = 'te ruim' }
+            @{ Wat = 'voor een onbekende regel'; Regel = @{ Publisher = 'X'; Reason = 'r'; Rules = @('R99') }; Fout = "regel 'R99' bestaat niet" }
+        ) {
+            $config = New-GeldigeTestConfig
+            $config.Allowlist = @($Regel)
+            (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match $Fout
+        }
+
+        It 'controleert Analysis en TrustedPublishers' {
+            $config = New-GeldigeTestConfig
+            $config.Analysis = @{ CriticalMinRules = 0; Kritiek = 1 }
+            $config.TrustedPublishers = @('Goed', 5)
+            $fouten = (Test-SpoorConfig -Config $config).Errors -join ' '
+            $fouten | Should -Match 'Analysis.CriticalMinRules \(0\)'
+            $fouten | Should -Match "sleutel 'Kritiek' niet"
+            $fouten | Should -Match 'TrustedPublishers moet een lijst'
+        }
+    }
 }
