@@ -1,0 +1,93 @@
+﻿function Test-SpoorCollectorDefinition {
+    <#
+    .SYNOPSIS
+        Controleert of een collector voldoet aan het collectorcontract.
+
+    .DESCRIPTION
+        Controleert de metadata uit Collector.psd1 en het script Collect.ps1 (zie
+        Collectors/README.md). Verzamelt alle fouten, zodat wie een collector schrijft ze in
+        één keer ziet. Het script wordt enkel ontleed (geparsed) en nooit uitgevoerd.
+
+    .PARAMETER Definition
+        De inhoud van Collector.psd1 als hashtable.
+
+    .PARAMETER Path
+        De map van de collector.
+
+    .PARAMETER ExistingId
+        De Id's van de collectors die al geladen zijn, om dubbele te ontdekken.
+
+    .EXAMPLE
+        Test-SpoorCollectorDefinition -Definition $metadata -Path '.\Collectors\Processes'
+
+        Geeft een object terug met IsValid en Errors.
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNull()]
+        [hashtable]
+        $Definition,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Path,
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]
+        $ExistingId = @()
+    )
+
+    $fouten = [System.Collections.Generic.List[string]]::new()
+
+    foreach ($veld in @('Id', 'Name', 'DisplayName', 'Description', 'Order', 'RequiresAdmin', 'Version')) {
+        if (-not $Definition.Contains($veld) -or [string]::IsNullOrWhiteSpace("$($Definition[$veld])")) {
+            $fouten.Add("Het verplichte veld '$veld' ontbreekt of is leeg.")
+        }
+    }
+
+    if ($Definition.Contains('Id')) {
+        if ("$($Definition.Id)" -cnotmatch '^C\d+$') {
+            $fouten.Add("Id '$($Definition.Id)' is ongeldig: verwacht wordt een hoofdletter C gevolgd door een getal, bv. 'C1'.")
+        } elseif ($Definition.Id -in $ExistingId) {
+            $fouten.Add("Id '$($Definition.Id)' wordt al door een andere collector gebruikt.")
+        }
+    }
+
+    # De mapnaam is de naam waaronder de configuratie de collector kent; die twee mogen niet verschillen
+    $mapNaam = Split-Path -Path $Path -Leaf
+    if ($Definition.Contains('Name') -and $Definition.Name -ne $mapNaam) {
+        $fouten.Add("Name '$($Definition.Name)' komt niet overeen met de mapnaam '$mapNaam'.")
+    }
+    if ($Definition.Contains('Order') -and $Definition.Order -isnot [int]) {
+        $fouten.Add("Order '$($Definition.Order)' moet een geheel getal zijn.")
+    }
+    # Een tekst als 'nee' zou PowerShell als $true behandelen
+    if ($Definition.Contains('RequiresAdmin') -and $Definition.RequiresAdmin -isnot [bool]) {
+        $fouten.Add('RequiresAdmin moet $true of $false zijn.')
+    }
+    if ($Definition.Contains('DefaultOptions') -and $Definition.DefaultOptions -isnot [hashtable]) {
+        $fouten.Add('DefaultOptions moet een hashtable zijn (@{ ... }).')
+    }
+
+    $scriptPad = Join-Path -Path $Path -ChildPath 'Collect.ps1'
+    if (-not (Test-Path -LiteralPath $scriptPad -PathType Leaf)) {
+        $fouten.Add('Collect.ps1 ontbreekt.')
+    } else {
+        $syntaxFouten = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput((Get-Content -LiteralPath $scriptPad -Raw), [ref]$null, [ref]$syntaxFouten)
+        if ($syntaxFouten) {
+            $fouten.Add("Collect.ps1 bevat een syntaxfout op regel $($syntaxFouten[0].Extent.StartLineNumber): $($syntaxFouten[0].Message)")
+        } elseif ($null -eq $ast.ParamBlock -or 'Options' -notin @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })) {
+            $fouten.Add('Collect.ps1 heeft geen param-blok met $Options.')
+        }
+    }
+
+    return [PSCustomObject]@{
+        IsValid = ($fouten.Count -eq 0)
+        Errors  = $fouten.ToArray()
+    }
+}

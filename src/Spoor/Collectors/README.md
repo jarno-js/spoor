@@ -1,0 +1,103 @@
+﻿# Collectors
+
+Een collector verzamelt één soort sporen op een doel-pc (bv. de draaiende processen).
+Collectors zijn losse bouwstenen: de kern van Spoor kent er geen enkele bij naam en laadt
+automatisch wat er in deze map staat.
+
+**Een collector toevoegen = één map toevoegen.** In de kern moet niets aangepast worden.
+Zet de naam daarna bij `Collectors.Enabled` in de configuratie.
+
+## Mapstructuur
+
+```
+src/Spoor/Collectors/<Naam>/
+├── Collector.psd1   # verplicht: de metadata
+└── Collect.ps1      # verplicht: het script dat op de doel-pc draait
+```
+
+## Collector.psd1
+
+```powershell
+@{
+    Id             = 'C1'
+    Name           = 'Processes'
+    DisplayName    = 'Processen'
+    Description    = 'Korte omschrijving van wat er verzameld wordt.'
+    Order          = 10
+    RequiresAdmin  = $true
+    Version        = '1.0.0'
+    DefaultOptions = @{ IncludeHashes = $true }
+}
+```
+
+| Veld | Betekenis |
+|------|-----------|
+| `Id` | Uniek, `C` gevolgd door een getal. Komt in de bestandsnaam van het resultaat. |
+| `Name` | Exact de mapnaam. Deze naam gebruik je in de configuratie. |
+| `DisplayName`, `Description` | Leesbare naam en uitleg. |
+| `Order` | Geheel getal: de plaats in de volgorde van verzamelen (zie hieronder). |
+| `RequiresAdmin` | `$true` als de gegevens zonder adminrechten onvolledig zijn. |
+| `Version` | Versie van de collector. |
+| `DefaultOptions` | Optioneel. ALLE opties die de collector kent, met hun standaardwaarde. |
+
+Een collector met een fout in zijn metadata of script wordt met een waarschuwing
+overgeslagen; de andere blijven werken.
+
+### Order: eerst wat het snelst verdwijnt
+
+De volgorde volgt de *order of volatility* uit RFC 3227 (richtlijnen voor het verzamelen van
+digitaal bewijs): hoe vluchtiger een spoor, hoe lager het getal, en dus hoe vroeger
+verzameld. Een proces kan elke seconde stoppen en is dan voorgoed weg uit het geheugen; de
+Windows-versie is er morgen nog. Zou je met het trage, stabiele deel beginnen, dan kan
+vluchtig bewijs ondertussen verdwijnen, en ook het verzamelen zelf start processen.
+
+| Order | Soort sporen |
+|-------|--------------|
+| 1-29  | Heel vluchtig: processen, netwerkverbindingen |
+| 30-59 | Vluchtig: aangemelde gebruikers, sessies |
+| 60-89 | Stabieler: autostart, geplande taken, logboeken |
+| 90+   | Weinig vluchtig: systeemgegevens |
+
+### Opties
+
+Opties in de configuratie (`Collectors.Options.<Naam>`) overschrijven per sleutel de
+`DefaultOptions`. Een optie die niet in `DefaultOptions` staat, is een fout in de
+configuratie: zo valt een tikfout op in plaats van stilzwijgend genegeerd te worden.
+
+## Collect.ps1
+
+```powershell
+[CmdletBinding()]
+param([hashtable]$Options)
+```
+
+Spoor stuurt de tekst van dit script als scriptblock naar de doel-pc. Daarom deze regels:
+
+- **Windows PowerShell 5.1.** Op de doel-pc staat geen PowerShell 7. Dus geen `??`, `?.`,
+  ternary (`a ? b : c`), `ForEach-Object -Parallel`, `ConvertFrom-Json -AsHashtable`, enz.
+- **Standalone.** Geen functies van Spoor, geen `$PSScriptRoot` (het bestand staat niet op
+  de doel-pc) en geen modules die niet standaard op Windows 11 staan.
+- **Enkel lezen.** Een collector wijzigt NOOIT iets op de doel-pc: bewijs mag niet aangetast
+  worden. (Een bestand lezen om het te hashen kan, afhankelijk van de instellingen van
+  Windows, wel zijn "laatst geopend"-tijd bijwerken. Vertrouw daar dus niet blind op.)
+- **Enkel objecten als uitvoer.** Geef `[PSCustomObject]`'s terug, geen `Write-Host`.
+- **Eenvoudige types.** Enkel string, int, getal, bool of `$null`, zodat alles ongewijzigd
+  door PowerShell Remoting en JSON gaat.
+- **Datums als tekst in UTC**, ISO 8601: `$datum.ToUniversalTime().ToString('o')`. In UTC,
+  zodat tijdstippen van verschillende pc's vergelijkbaar zijn.
+- **Fouten per item opvangen.** Is één bestand niet leesbaar, laat dan het veld leeg, vul het
+  veld `Error` van dat object in en ga verder. Een fout die toch ontsnapt, geeft de hele
+  collector de status `Fout`; wat al verzameld was, blijft bewaard.
+
+### Afgesproken veld: CurrentTimeUtc
+
+Geeft een collector een object terug met het veld `CurrentTimeUtc` (de huidige tijd op de
+doel-pc), dan berekent Spoor daarmee de klokafwijking van die pc. Bepaal die tijd als
+allerlaatste in het script: Spoor vergelijkt ze met het moment waarop de collector klaar is.
+
+## Beschikbare collectors
+
+| Id | Naam | Order | Admin | Verzamelt |
+|----|------|-------|-------|-----------|
+| C1 | `Processes` | 10 | ja | Draaiende processen met ouder, command line, eigenaar, hash en handtekening |
+| C6 | `System` | 90 | nee | Windows-versie, hardware, opstarttijd, tijdzone en klok |
