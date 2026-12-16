@@ -14,9 +14,17 @@
         @{ Name = 'PC-02'; Role = 'Kassa' }
     )
 
-    # Welke collectors ingeschakeld zijn. Namen verwijzen naar bestanden in src/Spoor/Collectors/
-    # (zonder het voorvoegsel/achtervoegsel van de functienaam). Wordt pas effectief gebruikt in een later deel.
-    Collectors     = @{ Enabled = @('System', 'Processes') }
+    # Welke sporen verzameld worden. Elke naam is een map in src/Spoor/Collectors/ (zie de README daar).
+    # De volgorde hier maakt niet uit: Spoor verzamelt altijd het meest vluchtige eerst.
+    Collectors     = @{
+        Enabled = @('System', 'Processes')
+
+        # Optioneel: instellingen per collector. Enkel wat je hier zet, wijkt af van de standaardwaarden
+        # (DefaultOptions in Collector.psd1). Hashes uitzetten maakt het verzamelen bv. sneller.
+        Options = @{
+            Processes = @{ IncludeHashes = $true }
+        }
+    }
 
     # Welke detectieregels ingeschakeld zijn. Namen verwijzen naar bestanden in src/Spoor/Rules/.
     # Wordt pas effectief gebruikt in een later deel.

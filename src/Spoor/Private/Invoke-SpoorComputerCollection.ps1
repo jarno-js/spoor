@@ -1,0 +1,191 @@
+﻿function Invoke-SpoorComputerCollection {
+    <#
+    .SYNOPSIS
+        Voert alle gekozen collectors uit op één pc en bewaart de resultaten.
+
+    .DESCRIPTION
+        Opent een sessie (tenzij -Local), voert de collectors na elkaar uit, schrijft per
+        collector een JSON-bestand en ten slotte collection.json met het overzicht van deze pc.
+        De sessie wordt altijd gesloten. Lukt de sessie niet, dan wordt ook dat in
+        collection.json vastgelegd: "niet bereikbaar" is in een onderzoek ook informatie.
+
+    .PARAMETER Config
+        De Spoor-configuratie (hashtable), bv. via Get-SpoorConfig.
+
+    .PARAMETER ComputerName
+        De naam van de pc.
+
+    .PARAMETER Collector
+        De uit te voeren collectors, in de juiste volgorde (van Get-SpoorCollector).
+
+    .PARAMETER Path
+        De run-map. Er wordt een submap met de naam van de pc in gemaakt.
+
+    .PARAMETER RunId
+        De unieke id van deze run.
+
+    .PARAMETER Local
+        Verzamelt op deze pc, zonder remoting.
+
+    .EXAMPLE
+        Invoke-SpoorComputerCollection -Config $config -ComputerName 'PC-01' -Collector $collectors -Path $runMap -RunId $runId
+
+        Verzamelt op PC-01 en geeft per collector een samenvatting terug.
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNull()]
+        [hashtable]
+        $Config,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $ComputerName,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [PSCustomObject[]]
+        $Collector,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Path,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $RunId,
+
+        [Parameter()]
+        [switch]
+        $Local
+    )
+
+    $gestart = [datetime]::UtcNow
+    $pcMap = Join-Path -Path $Path -ChildPath $ComputerName
+    $samenvattingen = [System.Collections.Generic.List[PSCustomObject]]::new()
+    $klokafwijking = $null
+    $status = 'OK'
+    $melding = ''
+    $sessie = $null
+
+    try {
+        New-Item -ItemType Directory -Path $pcMap -Force -ErrorAction Stop | Out-Null
+
+        $doel = @{ ComputerName = $ComputerName }
+        if ($Local) {
+            $doel.Local = $true
+        } else {
+            $sessieCommand = Get-SpoorEnvironmentCommand -Environment $Config.Environment -Operation 'NewSession'
+            $sessie = & $sessieCommand -Config $Config -ComputerName $ComputerName -ErrorAction Stop
+            $doel.Session = $sessie
+        }
+
+        $nummer = 0
+        foreach ($item in $Collector) {
+            $nummer++
+            $voortgang = @{
+                Id              = 1
+                ParentId        = 0
+                Activity        = $ComputerName
+                Status          = "Collector $nummer/$($Collector.Count): $($item.DisplayName)"
+                PercentComplete = 100 * ($nummer - 1) / $Collector.Count
+            }
+            Write-Progress @voortgang
+
+            $envelop = Invoke-SpoorCollectorRun -Collector $item -Options (Get-SpoorCollectorOption -Collector $item -Config $Config) @doel
+
+            # Meteen wegschrijven en niet pas op het einde: valt de verbinding of de beheer-pc
+            # uit, dan is het al verzamelde bewijs veilig.
+            try {
+                $bestand = Join-Path -Path $pcMap -ChildPath "$($item.Id)-$($item.Name).json"
+                $envelop | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $bestand -Encoding utf8 -ErrorAction Stop
+            } catch {
+                $envelop.Status = 'Fout'
+                $envelop.Message = "De gegevens konden niet bewaard worden: $($_.Exception.Message)"
+            }
+
+            $afwijking = Get-SpoorClockOffset -Envelope $envelop
+            if ($null -ne $afwijking) {
+                $klokafwijking = $afwijking
+                if ([math]::Abs($afwijking) -gt 60) {
+                    Write-SpoorLog -Message "De klok van $ComputerName wijkt $afwijking seconden af van de beheer-pc. Houd daar rekening mee bij het vergelijken van tijdstippen." -Level Warning -ComputerName $ComputerName -Component 'Collection'
+                }
+            }
+
+            $logNiveau = 'Info'
+            $logTekst = "$($envelop.ItemCount) item(s) verzameld in $($envelop.DurationMs) ms."
+            if ($envelop.Status -ne 'OK') {
+                $logNiveau = 'Warning'
+                $logTekst = "$($envelop.Status): $($envelop.Message)"
+            }
+            Write-SpoorLog -Message "$ComputerName, $($item.Name): $logTekst" -Level $logNiveau -ComputerName $ComputerName -Component "Collector:$($item.Name)"
+
+            $samenvattingen.Add([PSCustomObject]@{
+                    ComputerName = $ComputerName
+                    Collector    = $item.Name
+                    Status       = $envelop.Status
+                    ItemCount    = $envelop.ItemCount
+                    DurationMs   = $envelop.DurationMs
+                    Message      = $envelop.Message
+                })
+        }
+    } catch {
+        $status = 'Fout'
+        $melding = $_.Exception.Message
+        Write-SpoorLog -Message "Verzamelen op $ComputerName mislukt: $melding" -Level Warning -ComputerName $ComputerName -Component 'Collection'
+    } finally {
+        if ($null -ne $sessie) {
+            Remove-PSSession -Session $sessie -ErrorAction SilentlyContinue
+        }
+        Write-Progress -Id 1 -ParentId 0 -Activity $ComputerName -Completed
+    }
+
+    # Status 'OK' van de pc betekent dat ELKE collector gelukt is
+    if ($status -eq 'OK' -and @($samenvattingen | Where-Object { $_.Status -ne 'OK' }).Count -gt 0) {
+        $status = 'Onvolledig'
+        $melding = 'Niet alle collectors zijn gelukt.'
+    }
+
+    $geeindigd = [datetime]::UtcNow
+    try {
+        [PSCustomObject]@{
+            ComputerName       = $ComputerName
+            RunId              = $RunId
+            StartedAt          = $gestart.ToString('o')
+            EndedAt            = $geeindigd.ToString('o')
+            Status             = $status
+            Message            = $melding
+            ManagementHost     = [PSCustomObject]@{
+                ComputerName   = $env:COMPUTERNAME
+                CurrentTimeUtc = $geeindigd.ToString('o')
+            }
+            # Positief = de doel-pc loopt voor; $null = geen collector gaf de tijd door
+            ClockOffsetSeconds = $klokafwijking
+            Collectors         = @($samenvattingen | Select-Object -Property Collector, Status, ItemCount, DurationMs, Message)
+        } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path -Path $pcMap -ChildPath 'collection.json') -Encoding utf8 -ErrorAction Stop
+    } catch {
+        $status = 'Fout'
+        $melding = "collection.json kon niet geschreven worden: $($_.Exception.Message)"
+        Write-SpoorLog -Message "${ComputerName}: $melding" -Level Warning -ComputerName $ComputerName -Component 'Collection'
+    }
+
+    foreach ($samenvatting in $samenvattingen) {
+        $samenvatting
+    }
+    if ($status -eq 'Fout') {
+        # Een aparte regel voor de pc zelf, zodat een onbereikbare pc niet uit het overzicht verdwijnt
+        [PSCustomObject]@{
+            ComputerName = $ComputerName
+            Collector    = $null
+            Status       = 'Fout'
+            ItemCount    = 0
+            DurationMs   = [int]($geeindigd - $gestart).TotalMilliseconds
+            Message      = $melding
+        }
+    }
+}

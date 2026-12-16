@@ -12,10 +12,10 @@ $script:SpoorLogState = [PSCustomObject]@{
     WriteFailureWarned = $false
 }
 
-# Collectors en Rules worden NIET hier geladen. Die mappen krijgen in een later deel
-# een eigen dynamische loader (auto-discovery op basis van de ingeschakelde collectors
-# en regels). De kern van de module mag geen kennis hebben van specifieke collectors
-# of regels.
+# Collectors en Rules worden NIET hier geladen. Collectors zijn geen functies van deze
+# module maar scripts voor de doel-pc; Get-SpoorCollector ontdekt ze pas wanneer ze nodig
+# zijn. Rules krijgen in een later deel een gelijkaardige loader. De kern van de module mag
+# geen kennis hebben van specifieke collectors of regels.
 #
 # Environments/*/ wordt hieronder wél geladen (niet-recursief: de submap Client/ van
 # elke omgeving draait op de doel-pc's en wordt bewust NOOIT door de module ingelezen).

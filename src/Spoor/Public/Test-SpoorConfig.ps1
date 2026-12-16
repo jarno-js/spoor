@@ -205,6 +205,39 @@
             $fouten.Add("Collectors moet een hashtable zijn (@{ ... }).")
         } elseif (-not $Config.Collectors.Contains('Enabled') -or $Config.Collectors.Enabled -isnot [array]) {
             $fouten.Add("Collectors.Enabled moet een array zijn (mag leeg zijn).")
+        } else {
+            # Bewust dynamisch opgevraagd en nergens hardcoded: een nieuwe map in Collectors/
+            # wordt zo automatisch een geldige naam in de configuratie.
+            $beschikbareCollectors = @(Get-SpoorCollector)
+            $collectorNamen = @($beschikbareCollectors | ForEach-Object { $_.Name })
+            foreach ($naam in $Config.Collectors.Enabled) {
+                if ($naam -notin $collectorNamen) {
+                    $fouten.Add("De collector '$naam' in Collectors.Enabled bestaat niet. Beschikbare collectors: $($collectorNamen -join ', ').")
+                }
+            }
+
+            if ($Config.Collectors.Contains('Options')) {
+                if ($Config.Collectors.Options -isnot [hashtable]) {
+                    $fouten.Add("Collectors.Options moet een hashtable zijn (@{ ... }).")
+                } else {
+                    foreach ($naam in $Config.Collectors.Options.Keys) {
+                        $collector = $beschikbareCollectors | Where-Object { $_.Name -eq $naam }
+                        $opties = $Config.Collectors.Options[$naam]
+                        if ($null -eq $collector) {
+                            $fouten.Add("Collectors.Options bevat de onbekende collector '$naam'. Beschikbare collectors: $($collectorNamen -join ', ').")
+                        } elseif ($opties -isnot [hashtable]) {
+                            $fouten.Add("Collectors.Options.$naam moet een hashtable zijn (@{ ... }).")
+                        } else {
+                            # Een tikfout in een optie zou anders stilzwijgend genegeerd worden
+                            foreach ($optie in $opties.Keys) {
+                                if (-not $collector.DefaultOptions.Contains($optie)) {
+                                    $fouten.Add("De collector '$naam' kent de optie '$optie' niet. Beschikbare opties: $(@($collector.DefaultOptions.Keys | Sort-Object) -join ', ').")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     if ($Config.Contains('Rules')) {

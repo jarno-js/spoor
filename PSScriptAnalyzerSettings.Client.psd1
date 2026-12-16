@@ -1,5 +1,5 @@
 @{
-    # Enkel voor src/Spoor/Environments/*/Client/: die scripts draaien STANDALONE op de
+    # Voor src/Spoor/Environments/*/Client/ en src/Spoor/Collectors/: die scripts draaien STANDALONE op de
     # doel-pc, altijd in Windows PowerShell 5.1 Desktop (nooit PowerShell 7). Daarom hier
     # geen 7.2 in TargetVersions, en PSUseCompatibleCmdlets erbovenop, in tegenstelling
     # tot de algemene PSScriptAnalyzerSettings.psd1 die de kern-module dekt (die enkel op
