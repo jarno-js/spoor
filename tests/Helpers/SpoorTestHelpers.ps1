@@ -32,6 +32,7 @@ function New-SpoorTestConfig {
             @{ Name = 'PC-01'; Role = 'Bureau' }
             @{ Name = 'PC-02'; Role = 'Kassa' }
         )
+        Rules          = @{ Enabled = @() }
         Logging        = @{ Level = 'Debug'; Path = (Join-Path -Path $OutputPath -ChildPath 'Logs'); RetentionDays = 30 }
         Output         = @{ Path = $OutputPath }
     }

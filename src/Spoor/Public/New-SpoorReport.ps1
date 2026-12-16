@@ -9,6 +9,8 @@
         in één bestand, zonder JavaScript en zonder externe bestanden: het rapport is ook op een
         pc zonder internet te lezen en verraadt niemand dat het geopend wordt.
 
+        Bovenaan per pc staan het risiconiveau en de bevindingen uit analysis.json.
+
         De kern kent geen enkele collector bij naam. Welke kolommen er getoond worden, staat in
         de Collector.psd1 van elke collector (ReportProperties en ReportMaxRows).
 
