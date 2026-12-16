@@ -43,13 +43,15 @@
         $ComputerName
     )
 
-    try {
-        Invoke-Command -Session $Session -ArgumentList $Path -ErrorAction Stop -ScriptBlock {
-            param($Map)
-            if (Test-Path -LiteralPath $Map) {
-                Remove-Item -LiteralPath $Map -Recurse -Force -ErrorAction Stop
-            }
+    # Draait op de doel-pc
+    $opruimen = {
+        param($Map)
+        if (Test-Path -LiteralPath $Map) {
+            Remove-Item -LiteralPath $Map -Recurse -Force -ErrorAction Stop
         }
+    }
+    try {
+        Invoke-Command -Session $Session -ScriptBlock $opruimen -ArgumentList $Path -ErrorAction Stop
         Write-SpoorLog -Message "Tijdelijke map '$Path' verwijderd van $ComputerName." -Level Info -ComputerName $ComputerName -Component 'Tools'
     } catch {
         Write-SpoorLog -Message "De tijdelijke map '$Path' op $ComputerName kon niet verwijderd worden. Verwijder ze met de hand. Reden: $($_.Exception.Message)" -Level Warning -ComputerName $ComputerName -Component 'Tools'

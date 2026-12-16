@@ -52,13 +52,14 @@
         $ComputerName
     )
 
-    # Zonder -Force: bestaat de map al, dan is ze niet van ons en stoppen we
-    $map = Invoke-Command -Session $Session -ArgumentList "Spoor-$RunId" -ErrorAction Stop -ScriptBlock {
+    # Draait op de doel-pc. Zonder -Force: bestaat de map al, dan is ze niet van ons en stoppen we.
+    $mapMaken = {
         param($Naam)
         $pad = Join-Path -Path $env:TEMP -ChildPath $Naam
         New-Item -ItemType Directory -Path $pad -ErrorAction Stop | Out-Null
         $pad
     }
+    $map = Invoke-Command -Session $Session -ScriptBlock $mapMaken -ArgumentList "Spoor-$RunId" -ErrorAction Stop
 
     try {
         foreach ($item in $Tool) {
