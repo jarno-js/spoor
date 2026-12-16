@@ -70,6 +70,10 @@
             $body.Add("<p class=""fout"">$(& $codeer $computer.Message)</p>")
         }
 
+        foreach ($deel in (ConvertTo-SpoorBaselineHtml -Path (Join-Path -Path $run.Path -ChildPath $computer.ComputerName))) {
+            $body.Add($deel)
+        }
+
         if (@($computer.Collectors).Count -eq 0) {
             $body.Add('<p>Op deze pc zijn geen sporen verzameld.</p>')
             continue
@@ -91,6 +95,7 @@
         foreach ($woord in @('OK', 'Fout', 'Overgeslagen')) {
             $statusTabel = $statusTabel.Replace("<td>$woord</td>", "<td class=""$($woord.ToLowerInvariant())"">$woord</td>")
         }
+        $body.Add('<h3>Verzamelde sporen</h3>')
         $body.Add($statusTabel)
 
         foreach ($item in $computer.Collectors) {
@@ -143,7 +148,9 @@ th { background: #1f4e79; color: #fff; }
 tr:nth-child(even) { background: #f5f5f5; }
 .ok { background: #d5f0d5; }
 .fout { background: #f8d0d0; }
-.overgeslagen { background: #fde9c0; }
+.overgeslagen, .gewijzigd { background: #fde9c0; }
+.nieuw { background: #f8d0d0; }
+.verdwenen { background: #dde6f0; }
 p.fout, p.waarschuwing { padding: 8px 12px; }
 .waarschuwing { background: #fff3cd; border-left: 5px solid #d39e00; font-weight: bold; }
 </style>
