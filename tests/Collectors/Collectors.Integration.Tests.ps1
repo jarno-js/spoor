@@ -5,6 +5,9 @@
 #>
 
 BeforeDiscovery {
+    $script:IsAdmin = $IsWindows -and ([System.Security.Principal.WindowsPrincipal][System.Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+    # Waar Install-SpoorTool de tool zet met de configuratie in config/
+    $script:HeeftAutoruns = Test-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '..\..\config\Tools\autorunsc64.exe')
     $script:Heeft51 = $IsWindows -and $null -ne (Get-Command -Name 'powershell.exe' -ErrorAction SilentlyContinue)
 }
 
@@ -23,6 +26,33 @@ BeforeAll {
         $eigen.Owner | Should -Match '\\'
         $eigen.CommandLine | Should -Not -BeNullOrEmpty
         $eigen.CreationDate | Should -Match '^\d{4}-\d{2}-\d{2}T.*Z$'
+    }
+
+    $script:ToolMap = Join-Path -Path $PSScriptRoot -ChildPath '..\..\config\Tools'
+
+    function Test-AutostartData {
+        param($Envelop, [string]$Bron)
+        $Envelop.Message | Should -BeNullOrEmpty
+        $Envelop.Status | Should -Be 'OK'
+        $Envelop.ItemCount | Should -BeGreaterThan 100
+        $Envelop.Data.Source | Sort-Object -Unique | Should -Be $Bron
+        $dienst = @($Envelop.Data | Where-Object { $_.Category -eq 'Services' -and $_.Entry -eq 'EventLog' })[0]
+        $dienst.ImagePath | Should -Match 'svchost\.exe$'
+        $dienst.SignatureStatus | Should -Be 'Valid'
+        $dienst.Sha256 | Should -Match '^[0-9A-F]{64}$'
+        $dienst.Key | Should -Be 'services|hklm\system\currentcontrolset\services|eventlog'
+        @($Envelop.Data | Where-Object Category -EQ 'ScheduledTasks').Count | Should -BeGreaterThan 10
+    }
+
+    function Test-AccountData {
+        param($Envelop)
+        $Envelop.Message | Should -BeNullOrEmpty
+        $Envelop.Status | Should -Be 'OK'
+        # Het ingebouwde admin-account (RID 500) bestaat altijd, hoe het ook heet
+        $admin = @($Envelop.Data | Where-Object { $_.RecordType -eq 'Account' -and $_.Sid -like '*-500' })
+        $admin.Count | Should -Be 1
+        $admin[0].IsAdmin | Should -Be $true
+        @($Envelop.Data | Where-Object { $_.RecordType -eq 'GroupMember' -and $_.GroupSid -eq 'S-1-5-32-544' }).Count | Should -BeGreaterThan 0
     }
 
     function Test-SysteemData {
@@ -52,6 +82,34 @@ Describe 'Collectors echt uitvoeren in PowerShell 7' -Tag 'Integration' -Skip:(-
     }
 }
 
+Describe 'C2 en C3 echt uitvoeren in PowerShell 7 (administrator)' -Tag 'Integration' -Skip:(-not $script:IsAdmin) {
+    BeforeAll {
+        function Invoke-Lokaal {
+            param([string]$Naam, [hashtable]$Opties = @{})
+            InModuleScope -ModuleName Spoor -Parameters @{ Naam = $Naam; Opties = $Opties; Map = $script:ToolMap } {
+                param($Naam, $Opties, $Map)
+                Invoke-SpoorCollectorRun -Collector (Get-SpoorCollector -Name $Naam) -Options $Opties -ComputerName $env:COMPUTERNAME -Local -ToolPath $Map
+            }
+        }
+    }
+
+    It 'C2 ingebouwd' {
+        Test-AutostartData -Envelop (Invoke-Lokaal -Naam 'Autostarts' -Opties @{ Mode = 'Builtin' }) -Bron 'Builtin'
+    }
+
+    It 'C2 met Autoruns, zonder iets in het register achter te laten' -Skip:(-not $script:HeeftAutoruns) {
+        $voor = Test-Path -LiteralPath 'HKCU:\Software\Sysinternals\Autoruns'
+        $envelop = Invoke-Lokaal -Naam 'Autostarts' -Opties @{ Mode = 'Autoruns' }
+        Test-AutostartData -Envelop $envelop -Bron 'Autoruns'
+        $envelop.ToolsUsed[0].Name | Should -Be 'autorunsc64.exe'
+        Test-Path -LiteralPath 'HKCU:\Software\Sysinternals\Autoruns' | Should -Be $voor
+    }
+
+    It 'C3' {
+        Test-AccountData -Envelop (Invoke-Lokaal -Naam 'Accounts')
+    }
+}
+
 # New-PSSession -UseWindowsPowerShell opent een echte PSSession naar een lokaal powershell.exe
 # (5.1). Het scriptblock gaat dus, net als bij een doel-pc, als tekst naar een ander proces en
 # de objecten komen geserialiseerd terug. Enkel WinRM en het netwerk ontbreken.
@@ -76,6 +134,22 @@ Describe 'Collectors echt uitvoeren via een sessie in Windows PowerShell 5.1' -T
         $envelop = Invoke-ViaSessie -Naam 'Processes'
         $envelop.Status | Should -Be 'OK'
         Test-ProcesData -Data $envelop.Data -EigenProces 'powershell.exe'
+    }
+
+    It 'C2 ingebouwd, vanuit 5.1' -Skip:(-not $script:IsAdmin) {
+        $envelop = InModuleScope -ModuleName Spoor -Parameters @{ S = $script:Sessie } { param($S) Invoke-SpoorCollectorRun -Collector (Get-SpoorCollector -Name 'Autostarts') -Options @{ Mode = 'Builtin' } -ComputerName 'PC' -Session $S }
+        Test-AutostartData -Envelop $envelop -Bron 'Builtin'
+    }
+
+    It 'C2 met Autoruns, vanuit 5.1: kopieert de tool echt via de sessie en ruimt de map op' -Skip:(-not ($script:IsAdmin -and $script:HeeftAutoruns)) {
+        $runId = [guid]::NewGuid().ToString()
+        $envelop = InModuleScope -ModuleName Spoor -Parameters @{ S = $script:Sessie; Map = $script:ToolMap; Run = $runId } { param($S, $Map, $Run) Invoke-SpoorCollectorRun -Collector (Get-SpoorCollector -Name 'Autostarts') -Options @{ Mode = 'Autoruns' } -ComputerName 'PC' -Session $S -ToolPath $Map -RunId $Run }
+        Test-AutostartData -Envelop $envelop -Bron 'Autoruns'
+        Test-Path -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Spoor-$runId") | Should -Be $false
+    }
+
+    It 'C3, vanuit 5.1' -Skip:(-not $script:IsAdmin) {
+        Test-AccountData -Envelop (Invoke-ViaSessie -Naam 'Accounts')
     }
 
     It 'C6 geeft systeemgegevens terug, vanuit 5.1, met een klokafwijking van bijna nul' {

@@ -140,6 +140,45 @@ collectors staan in [Collectors/README.md](src/Spoor/Collectors/README.md).
 Lukt het openen van een sessie te traag of duurt een collector te lang, pas dan `Connection`
 (`OpenTimeoutSeconds`, `OperationTimeoutSeconds`) aan in de configuratie.
 
+## Externe tools installeren
+
+De collector `Autostarts` vindt veel meer met Autoruns van Sysinternals. Die tool mag niet met
+Spoor meegeleverd worden, dus download je ze eenmalig op de beheer-pc:
+
+```powershell
+Install-SpoorTool -Name Autoruns    # komt in Tools.Path uit de configuratie
+```
+
+Spoor controleert bij het installeren én voor elk gebruik of het bestand een geldige
+handtekening van Microsoft heeft. Op een doel-pc komt de tool in een tijdelijke map
+(`%TEMP%\Spoor-<RunId>`) die na het verzamelen weer verwijderd wordt. De naam, versie en hash
+staan in het resultaat bij `ToolsUsed`. Zonder de tool werkt de collector ook, maar beperkter.
+
+## Baseline nemen en vergelijken
+
+Een baseline is een verzegelde run die vastlegt hoe een pc eruitziet als alles in orde is. Neem
+ze enkel van een pc waarvan je zeker bent dat hij schoon is.
+
+```powershell
+New-SpoorBaseline                            # alle pc's, enkel de collectors die zich ertoe lenen
+New-SpoorBaseline -Local                     # deze pc
+Set-SpoorBaseline -RunPath $run.Path         # of een bestaande run als baseline aanduiden
+
+$run = Invoke-SpoorCollection                # vergelijkt automatisch
+$run.BaselineChanges | Where-Object ChangeType -eq 'Nieuw'
+Compare-SpoorBaseline -RunPath $run.Path     # later opnieuw vergelijken
+```
+
+De verschillen (Nieuw, Gewijzigd, Verdwenen) staan in het rapport en in
+`<PC>\baseline-diff.json`, dat mee verzegeld wordt. Een verschil is nog geen aanval: ook
+updates en nieuwe programma's geven verschillen.
+
+- In `<Output.Path>\Baselines\<PC>.json` staat naar welke run de baseline verwijst, met de hash
+  van het manifest. **Verwijder die run dus niet**, en noteer ook deze hash apart.
+- Is de baseline gewijzigd, dan weigert Spoor ze te gebruiken.
+- Een baseline met Autoruns wordt niet vergeleken met een run zonder (of omgekeerd). Neem een
+  nieuwe baseline nadat je de tool geïnstalleerd hebt.
+
 ## Bewijs verzegelen en controleren
 
 `Invoke-SpoorCollection` maakt na het verzamelen automatisch een rapport en verzegelt daarna
@@ -176,7 +215,8 @@ bestanden alleen-lezen zijn, voorkomt enkel vergissingen; de hashes zijn het ech
 ```powershell
 pwsh -NoProfile -File .\scripts\Invoke-SpoorTests.ps1
 
-# Ook de integratietests: voeren de collectors echt uit op deze pc (enkele minuten)
+# Ook de integratietests: voeren de collectors echt uit op deze pc (enkele minuten).
+# Een deel ervan draait enkel als administrator, en met Autoruns in config\Tools.
 pwsh -NoProfile -File .\scripts\Invoke-SpoorTests.ps1 -IncludeIntegration
 ```
 
@@ -193,3 +233,4 @@ Deel 2 – omgevingscontract + client-installatie: klaar.
 Deel 3 – registratie + verbinding: klaar (branch deel-3, nog te testen op VM's).
 Deel 4 – collector-systeem + C1, C6: klaar (branch deel-4).
 Deel 5 – bewijspakket + eenvoudig rapport: klaar (branch deel-5).
+Deel 6 – Autostarts, Accounts, baseline: klaar (branch deel-6).

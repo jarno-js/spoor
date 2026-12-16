@@ -6,7 +6,8 @@ BeforeAll {
         param([string]$Id, [string]$Naam, [int]$Order, [string]$Script)
         [PSCustomObject]@{
             Id = $Id; Name = $Naam; DisplayName = $Naam; Description = ''; Order = $Order; RequiresAdmin = $false
-            Version = '1.0.0'; DefaultOptions = @{}; Path = ''; ReportProperties = @(); ReportMaxRows = 50
+            Version = '1.0.0'; DefaultOptions = @{}; Path = ''; ReportProperties = @(); ReportMaxRows = 50; RequiredTools = @(); OptionalTools = @(); SkipToolsWhen = @{}
+            BaselineKeyProperty = $null; BaselineCompareProperties = @(); BaselineSourceProperty = $null
             ScriptBlock = [scriptblock]::Create("[CmdletBinding()] param([hashtable]`$Options) $Script")
         }
     }
@@ -146,6 +147,44 @@ Describe 'Invoke-SpoorCollection' {
         Test-Path -LiteralPath $run.ReportPath | Should -Be $true
         Test-Path -LiteralPath $run.ZipPath | Should -Be $true
         (Test-SpoorEvidencePackage -Path $run.Path -ExpectedManifestSha256 $run.ManifestSha256).IsIntact | Should -Be $true
+    }
+
+    It 'vergelijkt met de baseline voor het verzegelen: diff in het manifest en in het rapport' {
+        $global:SpoorTestCollectors[0].BaselineKeyProperty = 'A'
+        $basis = New-SpoorBaseline -ComputerName 'PC-01'
+        $basis.Collectors | Should -Be 'Snel'
+
+        $global:SpoorTestCollectors[0].ScriptBlock = [scriptblock]::Create('[CmdletBinding()] param([hashtable]$Options) [PSCustomObject]@{ A = 1 }; [PSCustomObject]@{ A = "<script>alert(1)</script>" }')
+        $run = Invoke-SpoorCollection
+
+        ($run.BaselineChanges | ForEach-Object { "$($_.ComputerName) $($_.ChangeType) $($_.Key)" }) -join ',' | Should -Be 'PC-01 Nieuw <script>alert(1)</script>,PC-01 Verdwenen 2'
+        (Read-Json $run.Path 'PC-01\baseline-diff.json').Changes.Count | Should -Be 2
+        (Read-Json $run.Path 'manifest.json').Files.RelativePath | Should -Contain 'PC-01/baseline-diff.json'
+        (Test-SpoorEvidencePackage -Path $run.Path).IsIntact | Should -Be $true
+
+        $html = Get-Content -LiteralPath $run.ReportPath -Raw
+        $html | Should -Match 'Nieuw: 1, Gewijzigd: 0, Verdwenen: 1'
+        $html | Should -Match '<td class="nieuw">Nieuw</td>'
+        $html | Should -Not -Match '<script'
+        # PC-02 heeft geen baseline
+        Test-Path -LiteralPath (Join-Path -Path $run.Path -ChildPath 'PC-02\baseline-diff.json') | Should -Be $false
+        $html | Should -Match 'Geen baseline'
+    }
+
+    It 'vergelijkt niet met -NoBaselineCompare' {
+        $global:SpoorTestCollectors[0].BaselineKeyProperty = 'A'
+        New-SpoorBaseline -ComputerName 'PC-01' | Out-Null
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01' -NoBaselineCompare
+        Test-Path -LiteralPath (Join-Path -Path $run.Path -ChildPath 'PC-01\baseline-diff.json') | Should -Be $false
+    }
+
+    It 'toont in het rapport dat een baseline geweigerd is' {
+        $global:SpoorTestCollectors[0].BaselineKeyProperty = 'A'
+        $basis = New-SpoorBaseline -ComputerName 'PC-01'
+        'extra' | Set-Content -LiteralPath (Join-Path -Path $basis.RunPath -ChildPath 'extra.txt')
+        $run = Invoke-SpoorCollection -ComputerName 'PC-01'
+        Get-Content -LiteralPath $run.ReportPath -Raw | Should -Match 'NIET betrouwbaar'
+        $run.BaselineChanges.Count | Should -Be 0
     }
 
     It 'slaat rapport en pakket over met -NoPackage' {

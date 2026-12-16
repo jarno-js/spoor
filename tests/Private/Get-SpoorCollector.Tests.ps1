@@ -85,6 +85,10 @@ Describe 'Get-SpoorCollector' {
         @{ Reden = 'RequiresAdmin geen bool'; Wijziging = @{ RequiresAdmin = "'nee'" }; Melding = 'RequiresAdmin' }
         @{ Reden = 'lege ReportProperties'; Wijziging = @{ ReportProperties = '@()' }; Melding = 'ReportProperties' }
         @{ Reden = 'ReportMaxRows nul'; Wijziging = @{ ReportMaxRows = '0' }; Melding = 'ReportMaxRows' }
+        @{ Reden = 'tool met een pad'; Wijziging = @{ RequiredTools = "@('..\kwaad.exe')" }; Melding = 'RequiredTools' }
+        @{ Reden = 'SkipToolsWhen geen hashtable'; Wijziging = @{ SkipToolsWhen = "'x'" }; Melding = 'SkipToolsWhen' }
+        @{ Reden = 'lege BaselineKeyProperty'; Wijziging = @{ BaselineKeyProperty = "''" }; Melding = 'BaselineKeyProperty' }
+        @{ Reden = 'vergelijken zonder sleutel'; Wijziging = @{ BaselineCompareProperties = "@('A')" }; Melding = 'enkel samen met BaselineKeyProperty' }
         @{ Reden = 'ontbrekende Collect.ps1'; Script = ''; Melding = 'Collect.ps1 ontbreekt' }
         @{ Reden = 'geen param met Options'; Script = 'param($Iets) 1'; Melding = 'param-blok' }
         @{ Reden = 'syntaxfout'; Script = 'param($Options) if ('; Melding = 'syntaxfout' }
@@ -109,6 +113,24 @@ Describe 'Get-SpoorCollector' {
         $alfa.ReportMaxRows | Should -Be 5
         $beta.ReportProperties.Count | Should -Be 0
         $beta.ReportMaxRows | Should -Be 50
+    }
+
+    It 'neemt tools en baselinevelden over, met lege standaardwaarden' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa' -Wijziging @{ OptionalTools = "@('tool.exe')"; BaselineKeyProperty = "'Key'"; BaselineCompareProperties = "@('A', 'B')" }
+        New-TestCollector -Map $script:Map -Naam 'Beta' -Wijziging @{ Id = "'C2'" }
+        $alfa, $beta = Invoke-Loader
+        $alfa.OptionalTools | Should -Be 'tool.exe'
+        $alfa.BaselineKeyProperty | Should -Be 'Key'
+        $alfa.BaselineCompareProperties -join ',' | Should -Be 'A,B'
+        $beta.RequiredTools.Count | Should -Be 0
+        $beta.BaselineKeyProperty | Should -BeNullOrEmpty
+    }
+
+    It 'geeft enkel de autostarts en accounts een baseline, en vergelijkt geen vanzelf wijzigende tijdstippen' {
+        $metBaseline = @(InModuleScope -ModuleName Spoor { Get-SpoorCollector } | Where-Object BaselineKeyProperty)
+        $metBaseline.Name -join ',' | Should -Be 'Autostarts,Accounts'
+        $metBaseline.BaselineCompareProperties | Should -Not -Contain 'LastLogon'
+        $metBaseline.BaselineCompareProperties | Should -Not -Contain 'LastModified'
     }
 
     It 'slaat een map zonder Collector.psd1 over' {

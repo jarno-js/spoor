@@ -196,6 +196,18 @@ Describe 'Test-SpoorConfig' {
         ($resultaat.Errors -join ' ') | Should -Match $Melding
     }
 
+    It 'controleert Tools: <Melding>' -ForEach @(
+        @{ Waarde = @{ Path = '.\Tools' }; Melding = '' }
+        @{ Waarde = 'tekst'; Melding = 'Tools moet een hashtable' }
+        @{ Waarde = @{ Path = '' }; Melding = 'Tools.Path' }
+    ) {
+        $config = New-GeldigeTestConfig
+        $config.Tools = $Waarde
+        $resultaat = Test-SpoorConfig -Config $config
+        $resultaat.IsValid | Should -Be ($Melding -eq '')
+        ($resultaat.Errors -join ' ') | Should -Match $Melding
+    }
+
     It 'keurt een geldige Secrets.VaultName goed' {
         $config = New-GeldigeTestConfig
         $config.Secrets = @{ VaultName = 'Spoor' }

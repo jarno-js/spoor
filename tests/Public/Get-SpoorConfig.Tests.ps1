@@ -49,6 +49,12 @@ Describe 'Get-SpoorConfig - zoekvolgorde' {
         $config.Logging.Path | Should -Match ([regex]::Escape((Split-Path -Path $padViaParameter -Parent)))
     }
 
+    It 'geeft Tools.Path een absoluut pad naast het configbestand, ook als de sleutel ontbreekt' {
+        $pad = Join-Path -Path $TestDrive -ChildPath 'tools.psd1'
+        Write-TestConfig -Pad $pad
+        (Get-SpoorConfig -Path $pad).Tools.Path | Should -Be (Join-Path -Path (Split-Path -Path (Resolve-Path -Path $pad).Path -Parent) -ChildPath 'Tools')
+    }
+
     It 'gebruikt de omgevingsvariabele SPOOR_CONFIG wanneer er geen -Path opgegeven is' {
         $padViaOmgeving = Join-Path -Path $TestDrive -ChildPath 'via-omgeving2.psd1'
         Write-TestConfig -Pad $padViaOmgeving

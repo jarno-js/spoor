@@ -4,7 +4,7 @@ BeforeAll {
     function New-NepCollector {
         param([string]$Script, [bool]$RequiresAdmin = $false)
         [PSCustomObject]@{
-            Id = 'C99'; Name = 'Nep'; RequiresAdmin = $RequiresAdmin
+            Id = 'C99'; Name = 'Nep'; RequiresAdmin = $RequiresAdmin; RequiredTools = @(); OptionalTools = @(); SkipToolsWhen = @{}
             ScriptBlock = [scriptblock]::Create("[CmdletBinding()] param([hashtable]`$Options) $Script")
         }
     }
@@ -25,7 +25,7 @@ AfterAll {
 Describe 'Invoke-SpoorCollectorRun' {
     It 'geeft lokaal een volledige envelop terug en geeft de opties door' {
         $envelop = Invoke-Run @{ Collector = (New-NepCollector '[PSCustomObject]@{ Waarde = $Options.A }; [PSCustomObject]@{ Waarde = 2 }'); Options = @{ A = 42 }; Local = $true }
-        $envelop.PSObject.Properties.Name -join ',' | Should -Be 'CollectorId,CollectorName,ComputerName,StartedAt,EndedAt,DurationMs,Status,Message,ItemCount,Data'
+        $envelop.PSObject.Properties.Name -join ',' | Should -Be 'CollectorId,CollectorName,ComputerName,StartedAt,EndedAt,DurationMs,Status,Message,ItemCount,ToolsUsed,Data'
         $envelop.Status | Should -Be 'OK'
         $envelop.ComputerName | Should -Be 'PC-01'
         $envelop.ItemCount | Should -Be 2
