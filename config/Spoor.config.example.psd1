@@ -44,7 +44,15 @@
 
     # Waar verzamelde sporen, bewijspakketten en rapporten terechtkomen.
     Output         = @{
-        Path = '.\Output'  # Basismap voor uitvoer, relatief ten opzichte van dit configbestand
+        # Basismap voor uitvoer, relatief ten opzichte van dit configbestand. De registraties
+        # van de doel-pc's (zonder wachtwoorden) komen in de submap Clients\.
+        Path = '.\Output'
+    }
+
+    # Optioneel: de SecretManagement-kluis waarin de wachtwoorden van de doel-pc's versleuteld
+    # bewaard worden. Hier staat enkel de NAAM van de kluis, nooit een wachtwoord.
+    Secrets        = @{
+        VaultName = 'Spoor'  # 'Spoor' is ook de standaardwaarde als deze sleutel ontbreekt
     }
 
     # Instellingen voor de (optionele) VirusTotal-verrijking van gevonden bestanden/hashes.

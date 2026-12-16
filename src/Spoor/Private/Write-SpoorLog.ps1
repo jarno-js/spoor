@@ -82,7 +82,9 @@
         }
 
         try {
-            ($logRegel | ConvertTo-Json -Compress) | Out-File -FilePath $script:SpoorLogState.Path -Append -Encoding utf8 -ErrorAction Stop
+            # -WhatIf:$false: Out-File erft anders -WhatIf van de aanroeper en toont dan bij
+            # elke logregel een "What if"-melding. Loggen is geen wijziging die -WhatIf moet tegenhouden.
+            ($logRegel | ConvertTo-Json -Compress) | Out-File -FilePath $script:SpoorLogState.Path -Append -Encoding utf8 -ErrorAction Stop -WhatIf:$false -Confirm:$false
         } catch {
             if (-not $script:SpoorLogState.WriteFailureWarned) {
                 Write-Warning "Spoor: kan niet naar het logbestand '$($script:SpoorLogState.Path)' schrijven. Logs verschijnen enkel nog op de console. Foutmelding: $($_.Exception.Message)"

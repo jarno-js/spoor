@@ -131,6 +131,10 @@
         if ($logging -isnot [hashtable]) {
             $fouten.Add("Logging moet een hashtable zijn (@{ ... }).")
         } else {
+            if (-not $logging.Contains('Path') -or [string]::IsNullOrWhiteSpace($logging.Path)) {
+                $fouten.Add("Logging.Path ontbreekt of is leeg.")
+            }
+
             if (-not $logging.Contains('Level') -or $logging.Level -notin $toegelatenNiveaus) {
                 $fouten.Add("Logging.Level moet een van de volgende waarden zijn: $($toegelatenNiveaus -join ', ').")
             }
@@ -144,6 +148,25 @@
                     $fouten.Add("Logging.RetentionDays ($retentie) moet een geheel getal zijn tussen 1 en 365.")
                 }
             }
+        }
+    }
+
+    # Output.Path: verplicht, want hieronder bewaart Spoor o.a. de registraties (Clients\)
+    if ($Config.Contains('Output')) {
+        if ($Config.Output -isnot [hashtable]) {
+            $fouten.Add("Output moet een hashtable zijn (@{ ... }).")
+        } elseif (-not $Config.Output.Contains('Path') -or [string]::IsNullOrWhiteSpace($Config.Output.Path)) {
+            $fouten.Add("Output.Path ontbreekt of is leeg.")
+        }
+    }
+
+    # Secrets (optioneel): als de sleutel er staat, moet de kluisnaam bruikbaar zijn.
+    # Wildcards e.d. zijn niet toegelaten, omdat de SecretManagement-cmdlets die uitvouwen.
+    if ($Config.Contains('Secrets')) {
+        if ($Config.Secrets -isnot [hashtable]) {
+            $fouten.Add("Secrets moet een hashtable zijn (@{ ... }).")
+        } elseif ($Config.Secrets.Contains('VaultName') -and "$($Config.Secrets.VaultName)" -notmatch '^[A-Za-z0-9._-]+$') {
+            $fouten.Add("Secrets.VaultName ('$($Config.Secrets.VaultName)') is geen geldige kluisnaam (enkel letters, cijfers, punt, koppelteken en underscore).")
         }
     }
 

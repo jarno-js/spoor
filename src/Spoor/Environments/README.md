@@ -63,9 +63,29 @@ fout: de omgeving ondersteunt die operatie niet.
 | Operatie            | Betekenis                                                        | Sinds  |
 |----------------------|-------------------------------------------------------------------|--------|
 | `NewClientPackage`  | Maakt het installatiepakket voor de doel-pc's (bv. op een USB-stick) | Deel 2 |
+| `InitializeVault`   | Maakt de beveiligde kluis voor de credentials klaar                  | Deel 3 |
 | `Register`          | Registreert een doel-pc op de beheer-pc na de onboarding             | Deel 3 |
+| `Unregister`        | Maakt de registratie van een doel-pc op de beheer-pc ongedaan        | Deel 3 |
 | `NewSession`        | Maakt een (remote) sessie naar een geregistreerde doel-pc             | Deel 3 |
 | `TestConnection`    | Controleert of een doel-pc bereikbaar en correct geconfigureerd is    | Deel 3 |
+
+De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie krijgt
+`-Config`, de hashtable van `Get-SpoorConfig`:
+
+| Operatie          | Functie                         | Parameters naast `-Config`                                  | Geeft terug |
+|-------------------|---------------------------------|-------------------------------------------------------------|-------------|
+| `InitializeVault` | `Initialize-Spoor<Naam>Vault`   | geen                                                        | naam van de kluis |
+| `Register`        | `Register-Spoor<Naam>Client`    | `-RegistrationPath`, `-ComputerName`, `-KeepCredentialFile` | per pc: ComputerName, Status, Message |
+| `Unregister`      | `Unregister-Spoor<Naam>Client`  | `-ComputerName`                                             | niets |
+| `NewSession`      | `New-Spoor<Naam>Session`        | `-ComputerName`, `-TimeoutSeconds`                          | de PSSession-objecten |
+| `TestConnection`  | `Test-Spoor<Naam>Connection`    | `-ComputerName`                                             | per pc: ComputerName, PortOpen, SessionOk, RemoteComputerName, Edition, PSVersion, IsAdmin, Status, Message |
+
+## Waar registraties bewaard worden
+
+Een omgeving bewaart per geregistreerde pc de niet-geheime gegevens in
+`<Output.Path>\Clients\<COMPUTERNAAM>.json`. Geheimen (wachtwoorden) komen NOOIT in dat
+bestand: die horen in de kluis (`Secrets.VaultName` in de configuratie, standaard `Spoor`)
+onder de naam `Spoor-<COMPUTERNAAM>`.
 
 Een nieuwe operatie toevoegen gebeurt in twee stappen: een sleutel toevoegen aan de
 mapping-hashtable in `Get-SpoorEnvironmentCommand`, en de bijbehorende functie

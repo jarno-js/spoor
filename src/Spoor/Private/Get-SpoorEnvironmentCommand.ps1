@@ -11,7 +11,7 @@ function Get-SpoorEnvironmentCommand {
 
         Deze functie zet de opgegeven operatie om naar de verwachte functienaam via een
         mapping-hashtable, zodat een later deel enkel een nieuwe sleutel moet toevoegen
-        om een operatie (bv. Register, NewSession, TestConnection) te laten ondersteunen.
+        om een operatie te laten ondersteunen.
         Ze controleert met Get-Command of de functie effectief bestaat en geeft het
         CommandInfo-object terug, zodat de aanroeper de operatie rechtstreeks kan
         uitvoeren zonder zelf de functienaam te moeten kennen of samen te stellen.
@@ -42,11 +42,15 @@ function Get-SpoorEnvironmentCommand {
         $Operation
     )
 
-    # Mapping van operatie naar werkwoord + "ding". Hier komen in een later deel de
-    # operaties Register, NewSession en TestConnection bij, telkens enkel door een
-    # nieuwe sleutel toe te voegen.
+    # Mapping van operatie naar werkwoord + "ding". Een nieuwe operatie toevoegen is
+    # enkel een nieuwe sleutel hier, plus de bijhorende functie in elke omgeving.
     $operatieMapping = @{
         NewClientPackage = @{ Werkwoord = 'New'; Ding = 'ClientPackage' }
+        InitializeVault  = @{ Werkwoord = 'Initialize'; Ding = 'Vault' }
+        Register         = @{ Werkwoord = 'Register'; Ding = 'Client' }
+        Unregister       = @{ Werkwoord = 'Unregister'; Ding = 'Client' }
+        NewSession       = @{ Werkwoord = 'New'; Ding = 'Session' }
+        TestConnection   = @{ Werkwoord = 'Test'; Ding = 'Connection' }
     }
 
     if (-not $operatieMapping.Contains($Operation)) {

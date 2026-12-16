@@ -44,7 +44,7 @@ function Initialize-SpoorLog {
     )
 
     if (-not (Test-Path -Path $Path -PathType Container)) {
-        New-Item -ItemType Directory -Path $Path -Force | Out-Null
+        New-Item -ItemType Directory -Path $Path -Force -WhatIf:$false -Confirm:$false | Out-Null
     }
 
     $bestandsnaam = "Spoor_{0}.log" -f (Get-Date -Format 'yyyyMMdd_HHmmss')
