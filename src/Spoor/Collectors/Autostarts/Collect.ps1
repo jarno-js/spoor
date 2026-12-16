@@ -348,7 +348,8 @@ function Get-RunKeyItem {
     )
     # Elke aangemelde gebruiker heeft zijn register geladen onder HKEY_USERS\<SID>. Wie niet
     # aangemeld is, ontbreekt: zijn register laden zou een wijziging op de doel-pc zijn.
-    foreach ($hive in (Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop)) {
+    # -ErrorAction Continue: een geweigerde gebruiker geeft een fout, maar de rest gaat door.
+    foreach ($hive in (Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Continue)) {
         if ($hive.PSChildName -notlike '*_Classes') {
             $plaatsen += "HKU\$($hive.PSChildName)\Software\$run\Run", "HKU\$($hive.PSChildName)\Software\$run\RunOnce"
         }
@@ -370,7 +371,7 @@ function Get-RunKeyItem {
 
 function Get-StartupFolderItem {
     $mappen = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup")
-    foreach ($gebruiker in (Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction Stop)) {
+    foreach ($gebruiker in (Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction Continue)) {
         $mappen += "$($gebruiker.FullName)\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
     }
 
@@ -379,7 +380,7 @@ function Get-StartupFolderItem {
         if (-not (Test-Path -LiteralPath $map -ErrorAction SilentlyContinue)) {
             continue
         }
-        foreach ($bestand in (Get-ChildItem -LiteralPath $map -File -Force -ErrorAction Stop)) {
+        foreach ($bestand in (Get-ChildItem -LiteralPath $map -File -Force -ErrorAction Continue)) {
             if ($bestand.Name -eq 'desktop.ini') {
                 continue
             }
