@@ -70,6 +70,9 @@
             $body.Add("<p class=""fout"">$(& $codeer $computer.Message)</p>")
         }
 
+        foreach ($deel in (ConvertTo-SpoorAnalysisHtml -Path (Join-Path -Path $run.Path -ChildPath $computer.ComputerName))) {
+            $body.Add($deel)
+        }
         foreach ($deel in (ConvertTo-SpoorBaselineHtml -Path (Join-Path -Path $run.Path -ChildPath $computer.ComputerName))) {
             $body.Add($deel)
         }
@@ -151,7 +154,11 @@ tr:nth-child(even) { background: #f5f5f5; }
 .overgeslagen, .gewijzigd { background: #fde9c0; }
 .nieuw { background: #f8d0d0; }
 .verdwenen { background: #dde6f0; }
-p.fout, p.waarschuwing { padding: 8px 12px; }
+.kritiek { background: #b00020; color: #fff; }
+.risico { font-size: 1.2em; font-weight: bold; padding: 8px 12px; }
+.bevinding { border: 1px solid #ccc; border-left: 5px solid #1f4e79; padding: 4px 12px; margin: 0.8em 0; overflow-wrap: anywhere; }
+.ernst { padding: 2px 8px; font-weight: bold; }
+p.melding, p.fout, p.waarschuwing { padding: 8px 12px; }
 .waarschuwing { background: #fff3cd; border-left: 5px solid #d39e00; font-weight: bold; }
 </style>
 "@
