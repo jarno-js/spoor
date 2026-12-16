@@ -27,13 +27,30 @@ $metHashes = [bool]$Options['IncludeHashes']
 $metHandtekeningen = [bool]$Options['IncludeSignatures']
 $metEigenaar = [bool]$Options['IncludeOwner']
 
-# Eerst de volledige lijst in één keer ophalen: dat is de momentopname. Het trage werk
-# (hashes, handtekeningen) gebeurt pas daarna, terwijl er al processen kunnen stoppen.
+# Ook binnen deze collector geldt: het meest vluchtige eerst. Eerst de volledige lijst in
+# één keer (de momentopname), dan meteen alle eigenaars, want die zijn weg zodra een proces
+# stopt. Het trage werk met bestanden (hashes, handtekeningen) komt pas daarna.
 $processen = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
 
 $opId = @{}
+$eigenaars = @{}
+$eigenaarFouten = @{}
 foreach ($proces in $processen) {
-    $opId[[int]$proces.ProcessId] = $proces
+    $id = [int]$proces.ProcessId
+    $opId[$id] = $proces
+
+    if ($metEigenaar) {
+        try {
+            $antwoord = Invoke-CimMethod -InputObject $proces -MethodName GetOwner -ErrorAction Stop
+            # Een andere ReturnValue dan 0 is normaal bij beveiligde processen: geen fout, gewoon leeg
+            if ($antwoord.ReturnValue -eq 0 -and $antwoord.User) {
+                $eigenaars[$id] = '{0}\{1}' -f $antwoord.Domain, $antwoord.User
+            }
+        } catch {
+            # Meestal is het proces intussen gestopt
+            $eigenaarFouten[$id] = "Eigenaar: $($_.Exception.Message)"
+        }
+    }
 }
 
 # WAAROM een cache? Tientallen processen delen hetzelfde programma (svchost.exe, een browser
@@ -64,18 +81,8 @@ foreach ($proces in $processen) {
         }
     }
 
-    $eigenaar = $null
-    if ($metEigenaar) {
-        try {
-            $antwoord = Invoke-CimMethod -InputObject $proces -MethodName GetOwner -ErrorAction Stop
-            # Een andere ReturnValue dan 0 is normaal bij beveiligde processen: geen fout, gewoon leeg
-            if ($antwoord.ReturnValue -eq 0 -and $antwoord.User) {
-                $eigenaar = '{0}\{1}' -f $antwoord.Domain, $antwoord.User
-            }
-        } catch {
-            # Meestal is het proces intussen gestopt
-            $fouten += "Eigenaar: $($_.Exception.Message)"
-        }
+    if ($eigenaarFouten.ContainsKey($id)) {
+        $fouten += $eigenaarFouten[$id]
     }
 
     $bestand = $null
@@ -132,7 +139,7 @@ foreach ($proces in $processen) {
         CommandLine     = $proces.CommandLine
         CreationDate    = $gestart
         SessionId       = [int]$proces.SessionId
-        Owner           = $eigenaar
+        Owner           = $eigenaars[$id]
         Sha256          = $sha256
         SignatureStatus = $status
         Signer          = $ondertekenaar
