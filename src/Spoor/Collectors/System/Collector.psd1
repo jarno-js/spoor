@@ -8,4 +8,5 @@
     RequiresAdmin  = $false
     Version        = '1.0.0'
     DefaultOptions = @{}
+    ReportProperties = @('ComputerName', 'OSCaption', 'OSBuild', 'LastBootUpTime', 'UptimeHours', 'TimeZoneId', 'UtcOffset', 'CurrentTimeUtc', 'Manufacturer', 'Model', 'MemoryGB')
 }

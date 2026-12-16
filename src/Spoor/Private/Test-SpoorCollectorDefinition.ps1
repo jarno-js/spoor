@@ -73,6 +73,16 @@
         $fouten.Add('DefaultOptions moet een hashtable zijn (@{ ... }).')
     }
 
+    if ($Definition.Contains('ReportProperties')) {
+        $ongeldig = @($Definition.ReportProperties | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) })
+        if (@($Definition.ReportProperties).Count -eq 0 -or $ongeldig.Count -gt 0) {
+            $fouten.Add('ReportProperties moet een lijst met namen van eigenschappen zijn.')
+        }
+    }
+    if ($Definition.Contains('ReportMaxRows') -and ($Definition.ReportMaxRows -isnot [int] -or $Definition.ReportMaxRows -lt 1)) {
+        $fouten.Add('ReportMaxRows moet een geheel getal van minstens 1 zijn.')
+    }
+
     $scriptPad = Join-Path -Path $Path -ChildPath 'Collect.ps1'
     if (-not (Test-Path -LiteralPath $scriptPad -PathType Leaf)) {
         $fouten.Add('Collect.ps1 ontbreekt.')

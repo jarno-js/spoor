@@ -64,5 +64,8 @@
         $config.Output.Path = [System.IO.Path]::GetFullPath((Join-Path -Path $configMap -ChildPath $config.Output.Path))
     }
 
+    # Zodat een run kan vastleggen met welk configuratiebestand hij uitgevoerd werd
+    $config.ConfigPath = (Resolve-Path -Path $gekozenPad).Path
+
     return $config
 }

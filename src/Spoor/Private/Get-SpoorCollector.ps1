@@ -58,20 +58,32 @@
                 $standaardOpties = $metadata.DefaultOptions
             }
 
+            # Een lege lijst betekent: het rapport kiest zelf de kolommen
+            $rapportKolommen = @()
+            if ($metadata.Contains('ReportProperties')) {
+                $rapportKolommen = @($metadata.ReportProperties)
+            }
+            $rapportRijen = 50
+            if ($metadata.Contains('ReportMaxRows')) {
+                $rapportRijen = $metadata.ReportMaxRows
+            }
+
             $collectors.Add([PSCustomObject]@{
-                    Id             = $metadata.Id
-                    Name           = $metadata.Name
-                    DisplayName    = $metadata.DisplayName
-                    Description    = $metadata.Description
-                    Order          = $metadata.Order
-                    RequiresAdmin  = $metadata.RequiresAdmin
-                    Version        = $metadata.Version
-                    DefaultOptions = $standaardOpties
+                    Id               = $metadata.Id
+                    Name             = $metadata.Name
+                    DisplayName      = $metadata.DisplayName
+                    Description      = $metadata.Description
+                    Order            = $metadata.Order
+                    RequiresAdmin    = $metadata.RequiresAdmin
+                    Version          = $metadata.Version
+                    DefaultOptions   = $standaardOpties
+                    ReportProperties = $rapportKolommen
+                    ReportMaxRows    = $rapportRijen
                     # Van tekst naar scriptblock, en niet dot-sourcen: het script mag hier nog
                     # niet uitgevoerd worden. Invoke-Command stuurt later de tekst van dit
                     # scriptblock naar de doel-pc, waar het bestand zelf niet bestaat.
-                    ScriptBlock    = [scriptblock]::Create((Get-Content -LiteralPath (Join-Path -Path $map.FullName -ChildPath 'Collect.ps1') -Raw))
-                    Path           = $map.FullName
+                    ScriptBlock      = [scriptblock]::Create((Get-Content -LiteralPath (Join-Path -Path $map.FullName -ChildPath 'Collect.ps1') -Raw))
+                    Path             = $map.FullName
                 })
         } catch {
             Write-SpoorLog -Message "Collector '$($map.Name)' wordt overgeslagen: $($_.Exception.Message)" -Level Warning -Component "Collector:$($map.Name)"

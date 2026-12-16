@@ -27,6 +27,8 @@ src/Spoor/Collectors/<Naam>/
     RequiresAdmin  = $true
     Version        = '1.0.0'
     DefaultOptions = @{ IncludeHashes = $true }
+    ReportProperties = @('ProcessId', 'Name')
+    ReportMaxRows  = 50
 }
 ```
 
@@ -39,7 +41,8 @@ src/Spoor/Collectors/<Naam>/
 | `RequiresAdmin` | `$true` als de gegevens zonder adminrechten onvolledig zijn. |
 | `Version` | Versie van de collector. |
 | `DefaultOptions` | Optioneel. ALLE opties die de collector kent, met hun standaardwaarde. |
-
+| `ReportProperties` | Optioneel. Welke eigenschappen het rapport als kolommen toont, in deze volgorde. Standaard de eerste 8. |
+| `ReportMaxRows` | Optioneel. Hoeveel rijen het rapport maximaal toont. Standaard 50. Het JSON-bestand bevat altijd alles. |
 Een collector met een fout in zijn metadata of script wordt met een waarschuwing
 overgeslagen; de andere blijven werken.
 

@@ -55,6 +55,9 @@
         return
     }
 
+    # De gebruiker heeft hierboven al bevestigd: niet opnieuw vragen bij elk bestand
+    $ConfirmPreference = 'None'
+
     $bestanden = @(Get-SpoorEvidenceFile -Path $run.Path)
     $items = @(
         foreach ($bestand in $bestanden) {

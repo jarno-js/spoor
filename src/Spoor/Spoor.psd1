@@ -14,10 +14,13 @@
         'Get-SpoorConfig',
         'Invoke-SpoorCollection',
         'New-SpoorClientPackage',
+        'New-SpoorEvidencePackage',
+        'New-SpoorReport',
         'New-SpoorSession',
         'Register-SpoorClient',
         'Test-SpoorConfig',
         'Test-SpoorConnection',
+        'Test-SpoorEvidencePackage',
         'Unregister-SpoorClient'
     )
     CmdletsToExport       = @()

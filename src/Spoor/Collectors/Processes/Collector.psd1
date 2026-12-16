@@ -13,4 +13,7 @@
         IncludeSignatures = $true  # digitale handtekening van elk programmabestand
         IncludeOwner      = $true  # gebruiker waaronder het proces draait
     }
+    # De command line als laatste: die is vaak lang en krijgt zo de resterende breedte
+    ReportProperties = @('ProcessId', 'ParentName', 'Name', 'Owner', 'ExecutablePath', 'SignatureStatus', 'Signer', 'CommandLine')
+    ReportMaxRows  = 50
 }

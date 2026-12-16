@@ -12,6 +12,10 @@
         Deze functie kent geen enkele collector bij naam: welke er bestaan, komt van
         Get-SpoorCollector (zie Collectors/README.md).
 
+        Daarna volgen automatisch het rapport (New-SpoorReport) en het verzegelen tot een
+        bewijspakket (New-SpoorEvidencePackage), in die volgorde: zo is ook het rapport
+        beschermd. Na het verzegelen hoort er niets meer aan de map te wijzigen.
+
         De resultaten bevatten gevoelige gegevens (command lines kunnen bv. wachtwoorden
         bevatten). Behandel de map Collections dus als vertrouwelijk.
 
@@ -27,6 +31,10 @@
     .PARAMETER Local
         Verzamelt op DEZE pc, zonder remoting. Handig om te testen, en als terugvaloptie als een
         pc niet via het netwerk bereikbaar is.
+
+    .PARAMETER NoPackage
+        Maakt geen rapport en verzegelt niet. Dat kan later nog met New-SpoorReport en daarna
+        New-SpoorEvidencePackage.
 
     .EXAMPLE
         Invoke-SpoorCollection
@@ -63,7 +71,11 @@
 
         [Parameter(Mandatory, ParameterSetName = 'Local')]
         [switch]
-        $Local
+        $Local,
+
+        [Parameter()]
+        [switch]
+        $NoPackage
     )
 
     $InformationPreference = 'Continue'
@@ -72,6 +84,13 @@
     $config = Get-SpoorConfig -Path $ConfigPath
     Initialize-SpoorLog -Path $config.Logging.Path -Level $config.Logging.Level -RetentionDays $config.Logging.RetentionDays
     $runId = $script:SpoorLogState.RunId
+
+    # Nu al hashen en niet pas bij het verzegelen: het gaat om de configuratie waarmee deze run
+    # STARTTE, ook als iemand het bestand tijdens het verzamelen aanpast.
+    $configHash = ''
+    if ($config.Contains('ConfigPath')) {
+        $configHash = (Get-FileHash -LiteralPath $config.ConfigPath -Algorithm SHA256 -ErrorAction Stop).Hash
+    }
 
     $gevraagd = @($config.Collectors.Enabled)
     if ($Collector) {
@@ -121,11 +140,33 @@
         Write-Information
     Write-SpoorLog -Message "Verzamelen klaar. Resultaten: $runMap" -Level Info -Component 'Collection'
 
+    $rapportPad = $null
+    $manifestHash = $null
+    $zipPad = $null
+    if (-not $NoPackage) {
+        # Elk apart opvangen: een mislukt rapport mag het verzegelen van het bewijs niet tegenhouden
+        try {
+            $rapportPad = (New-SpoorReport -Path $runMap -Confirm:$false).FullName
+        } catch {
+            Write-SpoorLog -Message "Het rapport kon niet gemaakt worden: $($_.Exception.Message)" -Level Error -Component 'Report'
+        }
+        try {
+            $pakket = New-SpoorEvidencePackage -Path $runMap -ConfigSha256 $configHash -Confirm:$false
+            $manifestHash = $pakket.ManifestSha256
+            $zipPad = $pakket.ZipPath
+        } catch {
+            Write-SpoorLog -Message "Het verzegelen is niet (volledig) gelukt: $($_.Exception.Message)" -Level Error -Component 'Evidence'
+        }
+    }
+
     [PSCustomObject]@{
-        RunId     = $runId
-        Path      = $runMap
-        StartedAt = $gestart.ToString('o')
-        EndedAt   = [datetime]::UtcNow.ToString('o')
-        Results   = $resultaten.ToArray()
+        RunId          = $runId
+        Path           = $runMap
+        StartedAt      = $gestart.ToString('o')
+        EndedAt        = [datetime]::UtcNow.ToString('o')
+        ReportPath     = $rapportPad
+        ManifestSha256 = $manifestHash
+        ZipPath        = $zipPad
+        Results        = $resultaten.ToArray()
     }
 }

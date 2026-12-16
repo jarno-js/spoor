@@ -127,6 +127,7 @@
 
             $samenvattingen.Add([PSCustomObject]@{
                     ComputerName = $ComputerName
+                    CollectorId  = $item.Id
                     Collector    = $item.Name
                     Status       = $envelop.Status
                     ItemCount    = $envelop.ItemCount
@@ -166,7 +167,7 @@
             }
             # Positief = de doel-pc loopt voor; $null = geen collector gaf de tijd door
             ClockOffsetSeconds = $klokafwijking
-            Collectors         = @($samenvattingen | Select-Object -Property Collector, Status, ItemCount, DurationMs, Message)
+            Collectors         = @($samenvattingen | Select-Object -Property CollectorId, Collector, Status, ItemCount, DurationMs, Message)
         } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path -Path $pcMap -ChildPath 'collection.json') -Encoding utf8 -ErrorAction Stop
     } catch {
         $status = 'Fout'
@@ -181,6 +182,7 @@
         # Een aparte regel voor de pc zelf, zodat een onbereikbare pc niet uit het overzicht verdwijnt
         [PSCustomObject]@{
             ComputerName = $ComputerName
+            CollectorId  = $null
             Collector    = $null
             Status       = 'Fout'
             ItemCount    = 0
