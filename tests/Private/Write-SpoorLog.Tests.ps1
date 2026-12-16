@@ -31,7 +31,10 @@ Describe 'Write-SpoorLog' {
         $eersteRegel.Level | Should -Be 'Info'
         $eersteRegel.RunId | Should -Be 'test-run-id'
         $eersteRegel.Component | Should -Be 'Test'
-        { [datetimeoffset]::Parse($eersteRegel.Timestamp) } | Should -Not -Throw
+        # Op de ruwe JSON-tekst controleren: ConvertFrom-Json zet de tijd om naar een DateTime,
+        # en die via tekst opnieuw parsen hangt af van de landinstelling (faalt in nl-BE vanaf
+        # de 13e van de maand, omdat dag en maand dan omgewisseld worden).
+        $regels[0] | Should -Match '"Timestamp":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}[+-]\d{2}:\d{2}"'
     }
 
     It 'schrijft geen regels onder het ingestelde niveau' {
