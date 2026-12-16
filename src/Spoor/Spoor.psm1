@@ -14,7 +14,7 @@ $script:SpoorLogState = [PSCustomObject]@{
 
 # Collectors en Rules worden NIET hier geladen. Collectors zijn geen functies van deze
 # module maar scripts voor de doel-pc; Get-SpoorCollector ontdekt ze pas wanneer ze nodig
-# zijn. Rules krijgen in een later deel een gelijkaardige loader. De kern van de module mag
+# zijn. Get-SpoorRule doet hetzelfde voor de detectieregels. De kern van de module mag
 # geen kennis hebben van specifieke collectors of regels.
 #
 # Environments/*/ wordt hieronder wél geladen (niet-recursief: de submap Client/ van

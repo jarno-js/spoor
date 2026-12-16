@@ -1,0 +1,77 @@
+# Detectieregels
+
+Een regel beoordeelt verzamelde sporen en geeft **signalen** terug: aanwijzingen dat er iets
+niet klopt. Regels zijn losse bouwstenen: de kern kent er geen enkele bij naam.
+
+**Een regel toevoegen = één map toevoegen.** Zet de naam daarna bij `Rules.Enabled` in de
+configuratie.
+
+```
+src/Spoor/Rules/<Naam>/
+├── Rule.psd1      # verplicht: de metadata
+└── Evaluate.ps1   # verplicht: het script dat beoordeelt
+```
+
+## Rule.psd1
+
+| Veld | Betekenis |
+|------|-----------|
+| `Id` | Uniek, `R` gevolgd door een getal. |
+| `Name` | Exact de mapnaam. Deze naam gebruik je in de configuratie. |
+| `DisplayName`, `Description` | Leesbare naam en uitleg. |
+| `RequiredCollectors` | De collectors waar de regel gegevens van nodig heeft. |
+| `RequiredCollectorsMode` | Optioneel. `All` (standaard): ze zijn allemaal nodig. `Any`: één is genoeg. |
+| `UsesBaseline` | Optioneel. `$true`: zonder vergelijking met een baseline wordt de regel overgeslagen. |
+| `MitreAttack` | De technieken uit MITRE ATT&CK, bv. `@('T1036')`. |
+| `Recommendation` | Wat de onderzoeker best doet. Komt in het rapport. |
+| `DefaultWeight` | Het gewicht van een signaal dat zelf geen `Weight` opgeeft. |
+| `Version` | Versie van de regel. |
+| `DefaultOptions` | Optioneel. ALLE opties met hun standaardwaarde; te overschrijven met `Rules.Options.<Naam>`. |
+
+## Evaluate.ps1
+
+```powershell
+[CmdletBinding()]
+param([hashtable]$Context)
+```
+
+Het script draait op de **beheer-pc**, in PowerShell 7 en met `Set-StrictMode -Version Latest`.
+Het gebruikt geen functies van Spoor en geen netwerk: het beoordeelt enkel wat in `$Context` zit.
+
+| Sleutel | Inhoud |
+|---------|--------|
+| `ComputerName` | De pc waar het over gaat. |
+| `Collectors` | Hashtable: naam van de collector → lijst met items. Enkel collectors met status OK. |
+| `BaselineDiff` | Lijst met verschillen (zie `Compare-SpoorBaseline`), of `$null` als er niet vergeleken is. |
+| `Options` | `DefaultOptions`, samengevoegd met de configuratie. |
+| `TrustedPublishers` | De vertrouwde uitgevers uit de configuratie. |
+
+Wijzig niets in `$Context`: andere regels krijgen dezelfde items.
+
+## Een signaal
+
+| Veld | Betekenis |
+|------|-----------|
+| `RuleId` | De `Id` van de regel. |
+| `SubjectType` | `File`, `Account`, `Autostart` of `Process`. |
+| `SubjectKey` | Waar het over gaat, genormaliseerd: bij `File` het volledige pad in kleine letters zonder `\\?\`, bij `Account` de SID. |
+| `Subject` | Optioneel. Leesbare naam, bv. het pad met hoofdletters of de accountnaam. |
+| `Title`, `Detail` | Korte titel en uitleg. |
+| `Weight` | Geheel getal: hoe sterk de aanwijzing is. |
+| `MitreAttack` | Lijst met technieken. |
+| `Evidence` | Lijst met verwijzingen naar items: `CollectorId` plus `Key` of `ProcessId`. |
+| `Timestamp` | ISO 8601 in UTC, of leeg. |
+
+**`SubjectKey` is het belangrijkste veld.** Signalen over hetzelfde onderwerp worden samen één
+bevinding, en pas als verschillende regels hetzelfde onderwerp aanwijzen, wordt die Kritiek.
+Gebruik dus `File` met het pad zodra dat bekend is, ook als de regel over een autostart gaat.
+
+Via `Evidence` zoekt de kern het item op voor de allowlist. Daarvoor gebruikt ze de afgesproken
+velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
+
+## Beschikbare regels
+
+| Id | Naam | Nodig | Vindt |
+|----|------|-------|-------|
+| R1 | `UserPathExecutable` | Processes of Autostarts | Programma's in een gebruikersmap zonder handtekening van een vertrouwde uitgever |
+| R2 | `NewSinceBaseline` | Autostarts of Accounts, en een baseline | Nieuwe of omgeleide autostarts, nieuwe accounts en groepsleden |

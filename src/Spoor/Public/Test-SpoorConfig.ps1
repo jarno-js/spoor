@@ -217,10 +217,37 @@
         }
     }
 
-    # Allowlist (optioneel): enkel het type controleren, de inhoud wordt pas door de analyse gebruikt
+    # Dynamisch opgevraagd, net als de collectors hieronder
+    $beschikbareRegels = @(Get-SpoorRule)
+
+    # Allowlist (optioneel)
     if ($Config.Contains('Allowlist') -and $null -ne $Config.Allowlist) {
-        if ($Config.Allowlist -isnot [hashtable]) {
-            $fouten.Add("Allowlist moet een hashtable zijn (@{ ... }).")
+        foreach ($fout in (Test-SpoorAllowlistDefinition -Allowlist $Config.Allowlist -RuleId @($beschikbareRegels | ForEach-Object { $_.Id }))) {
+            $fouten.Add($fout)
+        }
+    }
+
+    # TrustedPublishers (optioneel)
+    if ($Config.Contains('TrustedPublishers')) {
+        $ongeldig = @($Config.TrustedPublishers | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) })
+        if ($Config.TrustedPublishers -isnot [array] -or $ongeldig.Count -gt 0) {
+            $fouten.Add("TrustedPublishers moet een lijst met namen zijn, bv. @('Microsoft Corporation').")
+        }
+    }
+
+    # Analysis (optioneel): de drempels voor het combineren van signalen
+    if ($Config.Contains('Analysis')) {
+        if ($Config.Analysis -isnot [hashtable]) {
+            $fouten.Add("Analysis moet een hashtable zijn (@{ ... }).")
+        } else {
+            foreach ($sleutel in $Config.Analysis.Keys) {
+                $waarde = $Config.Analysis[$sleutel]
+                if ($sleutel -notin @('CriticalMinRules', 'WarningMinWeight')) {
+                    $fouten.Add("Analysis kent de sleutel '$sleutel' niet. Beschikbaar: CriticalMinRules, WarningMinWeight.")
+                } elseif ($waarde -isnot [int] -or $waarde -lt 1 -or $waarde -gt 100) {
+                    $fouten.Add("Analysis.$sleutel ($waarde) moet een geheel getal zijn tussen 1 en 100.")
+                }
+            }
         }
     }
 
@@ -270,6 +297,35 @@
             $fouten.Add("Rules moet een hashtable zijn (@{ ... }).")
         } elseif (-not $Config.Rules.Contains('Enabled') -or $Config.Rules.Enabled -isnot [array]) {
             $fouten.Add("Rules.Enabled moet een array zijn (mag leeg zijn).")
+        } else {
+            $regelNamen = @($beschikbareRegels | ForEach-Object { $_.Name })
+            foreach ($naam in $Config.Rules.Enabled) {
+                if ($naam -notin $regelNamen) {
+                    $fouten.Add("De regel '$naam' in Rules.Enabled bestaat niet. Beschikbare regels: $($regelNamen -join ', ').")
+                }
+            }
+
+            if ($Config.Rules.Contains('Options')) {
+                if ($Config.Rules.Options -isnot [hashtable]) {
+                    $fouten.Add("Rules.Options moet een hashtable zijn (@{ ... }).")
+                } else {
+                    foreach ($naam in $Config.Rules.Options.Keys) {
+                        $regel = $beschikbareRegels | Where-Object { $_.Name -eq $naam }
+                        $opties = $Config.Rules.Options[$naam]
+                        if ($null -eq $regel) {
+                            $fouten.Add("Rules.Options bevat de onbekende regel '$naam'. Beschikbare regels: $($regelNamen -join ', ').")
+                        } elseif ($opties -isnot [hashtable]) {
+                            $fouten.Add("Rules.Options.$naam moet een hashtable zijn (@{ ... }).")
+                        } else {
+                            foreach ($optie in $opties.Keys) {
+                                if (-not $regel.DefaultOptions.Contains($optie)) {
+                                    $fouten.Add("De regel '$naam' kent de optie '$optie' niet. Beschikbare opties: $(@($regel.DefaultOptions.Keys | Sort-Object) -join ', ').")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -33,15 +33,9 @@
         $Config
     )
 
-    # Een kopie: anders zouden de standaardwaarden van de collector zelf mee wijzigen
-    $opties = $Collector.DefaultOptions.Clone()
-
-    if ($Config.Contains('Collectors') -and $Config.Collectors.Contains('Options') -and $Config.Collectors.Options.Contains($Collector.Name)) {
-        $eigenOpties = $Config.Collectors.Options[$Collector.Name]
-        foreach ($sleutel in $eigenOpties.Keys) {
-            $opties[$sleutel] = $eigenOpties[$sleutel]
-        }
+    $sectie = @{}
+    if ($Config.Contains('Collectors')) {
+        $sectie = $Config.Collectors
     }
-
-    return $opties
+    return Merge-SpoorOption -Default $Collector.DefaultOptions -Section $sectie -Name $Collector.Name
 }

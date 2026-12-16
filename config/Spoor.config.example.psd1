@@ -26,16 +26,45 @@
         }
     }
 
-    # Welke detectieregels ingeschakeld zijn. Namen verwijzen naar bestanden in src/Spoor/Rules/.
-    # Wordt pas effectief gebruikt in een later deel.
-    Rules          = @{ Enabled = @() }
+    # Welke detectieregels ingeschakeld zijn. Elke naam is een map in src/Spoor/Rules/ (zie de README daar).
+    Rules          = @{
+        Enabled = @('UserPathExecutable', 'NewSinceBaseline')
 
-    # Uitzonderingen die de analyse als goedaardig mag beschouwen (later gebruikt door de regels).
-    Allowlist      = @{
-        Publishers = @('Discord Inc.')  # Vertrouwde digitale handtekening-uitgevers
-        Paths      = @()                # Vertrouwde bestandspaden (volledig of met wildcards)
-        Hashes     = @()                # Vertrouwde SHA256-hashes van bestanden
+        # Optioneel: instellingen per regel. Enkel wat je hier zet, wijkt af van DefaultOptions in Rule.psd1.
+        Options = @{
+            UserPathExecutable = @{ UnsignedWeight = 3 }
+        }
     }
+
+    # Optioneel: hoe signalen tot een bevinding gecombineerd worden.
+    Analysis       = @{
+        CriticalMinRules = 2  # Zoveel VERSCHILLENDE regels over hetzelfde onderwerp = Kritiek
+        WarningMinWeight = 1  # Vanaf deze score is een bevinding een Waarschuwing, daaronder Info
+    }
+
+    # Optioneel: uitgevers waarvan een GELDIG ondertekend programma ook in een gebruikersmap (AppData) geen
+    # melding geeft. Vul aan met wat bij jou normaal is. De naam moet exact die in de handtekening zijn.
+    TrustedPublishers = @(
+        'Microsoft Corporation'
+        'Microsoft Windows'
+        'Google LLC'
+        'Mozilla Corporation'
+        'Discord Inc.'
+        'Spotify AB'
+        'Zoom Video Communications, Inc.'
+    )
+
+    # Optioneel: uitzonderingen. Een melding die overeenkomt, wordt onderdrukt, maar blijft in het rapport
+    # staan onder "Onderdrukte meldingen". Een reden (Reason) is verplicht.
+    #   Publisher = de uitgever; telt enkel bij een geldige handtekening
+    #   Sha256    = exact dit bestand; het veiligst, maar na elke update opnieuw nodig
+    #   Path      = een pad, * en ? mogen. Let op: in een map waar een gebruiker mag schrijven, kan ook
+    #               malware zich daar zetten. Kies dus liever Publisher of Sha256.
+    #   Rules     = optioneel: enkel voor deze regels (Id), bv. @('R1')
+    Allowlist      = @(
+        @{ Publisher = 'Discord Inc.'; Reason = 'Chatprogramma, staat in AppData en werkt zichzelf bij' }
+        # @{ Path = 'C:\Users\*\AppData\Local\Programs\Microsoft VS Code\*'; Reason = 'Editor'; Rules = @('R1') }
+    )
 
     # Welke poorten als normaal beschouwd worden (later gebruikt door netwerkregels).
     AllowedPorts   = @{
