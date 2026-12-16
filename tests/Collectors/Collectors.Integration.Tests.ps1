@@ -37,7 +37,9 @@ BeforeAll {
         $Envelop.ItemCount | Should -BeGreaterThan 100
         $Envelop.Data.Source | Sort-Object -Unique | Should -Be $Bron
         $dienst = @($Envelop.Data | Where-Object { $_.Category -eq 'Services' -and $_.Entry -eq 'EventLog' })[0]
-        $dienst.ImagePath | Should -Match 'svchost\.exe$'
+        # Autoruns toont de DLL die in svchost.exe draait, de ingebouwde methode enkel svchost.exe
+        $verwacht = @{ Autoruns = 'wevtsvc\.dll$'; Builtin = 'svchost\.exe$' }
+        $dienst.ImagePath | Should -Match $verwacht[$Bron]
         $dienst.SignatureStatus | Should -Be 'Valid'
         $dienst.Sha256 | Should -Match '^[0-9A-F]{64}$'
         $dienst.Key | Should -Be 'services|hklm\system\currentcontrolset\services|eventlog'
