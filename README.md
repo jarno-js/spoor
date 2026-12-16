@@ -15,7 +15,8 @@ Het project is strikt modulair opgebouwd:
   standalone scripts voor de eenmalige onboarding van een doel-pc (zie hieronder).
 - **Collectors** (`src/Spoor/Collectors/`): één map per collector, automatisch ontdekt. Zie
   [Collectors/README.md](src/Spoor/Collectors/README.md) om er zelf een toe te voegen.
-- **Regels** (`src/Spoor/Rules/`): één bestand per detectieregel.
+- **Regels** (`src/Spoor/Rules/`): één map per detectieregel, automatisch ontdekt. Zie
+  [Rules/README.md](src/Spoor/Rules/README.md) om er zelf een toe te voegen.
 
 ## Vereisten
 
@@ -179,8 +180,46 @@ updates en nieuwe programma's geven verschillen.
 - Een baseline met Autoruns wordt niet vergeleken met een run zonder (of omgekeerd). Neem een
   nieuwe baseline nadat je de tool geïnstalleerd hebt.
 
-## Bewijs verzegelen en controleren
+## Analyseren en de allowlist
 
+`Invoke-SpoorCollection` beoordeelt de sporen automatisch met de regels uit `Rules.Enabled`
+(niet met `-NoAnalysis`). Elke regel geeft signalen; signalen over hetzelfde bestand of account
+worden samen één bevinding:
+
+| Niveau | Wanneer |
+|--------|---------|
+| Kritiek | minstens `Analysis.CriticalMinRules` (2) **verschillende** regels wijzen hetzelfde aan |
+| Waarschuwing | één regel, met een score vanaf `Analysis.WarningMinWeight` (1) |
+| Info | een lagere score |
+
+```powershell
+$run = Invoke-SpoorCollection
+$run.Findings | Where-Object Severity -eq 'Kritiek'
+
+Invoke-SpoorAnalysis -RunPath $run.Path      # opnieuw beoordelen, bv. met een andere allowlist
+```
+
+Een verzegelde run wordt nooit gewijzigd. Een nieuwe analyse daarvan komt in
+`<Output.Path>\Analyses\<RunId>_<datum-tijd>\<PC>\analysis.json`.
+
+Is iets onschuldig, zet het dan met een reden in de `Allowlist` van de configuratie:
+
+```powershell
+Allowlist = @(
+    @{ Publisher = 'Discord Inc.'; Reason = 'Chatprogramma, staat in AppData' }
+    @{ Sha256 = '<64 tekens>'; Reason = 'Eigen hulpprogramma'; Rules = @('R1') }
+)
+```
+
+- `Publisher` telt enkel bij een geldige handtekening. `Path` is het zwakste criterium: in een map
+  van de gebruiker kan ook malware zich een toegelaten naam geven.
+- Onderdrukte meldingen verdwijnen niet: het rapport toont ze, met de reden.
+- `TrustedPublishers` is iets anders: daarvoor maakt regel R1 gewoon geen signaal.
+- Staat een collector uit of is er geen baseline, dan zegt het rapport welke regel daardoor
+  overgeslagen is. "Niet beoordeeld" betekent dus niet "in orde".
+- Na een grote Windows-update geeft R2 veel waarschuwingen. Neem dan een nieuwe baseline.
+
+## Bewijs verzegelen en controleren
 `Invoke-SpoorCollection` maakt na het verzamelen automatisch een rapport en verzegelt daarna
 de run. Met `-NoPackage` gebeurt dat niet; het kan later nog met de hand:
 
@@ -234,3 +273,4 @@ Deel 3 – registratie + verbinding: klaar (branch deel-3, nog te testen op VM's
 Deel 4 – collector-systeem + C1, C6: klaar (branch deel-4).
 Deel 5 – bewijspakket + eenvoudig rapport: klaar (branch deel-5).
 Deel 6 – Autostarts, Accounts, baseline: klaar (branch deel-6).
+Deel 7 – regelsysteem, allowlist, R1, R2: klaar (branch deel-7).
