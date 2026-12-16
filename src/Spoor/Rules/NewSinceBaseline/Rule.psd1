@@ -6,8 +6,9 @@
     RequiredCollectors     = @('Autostarts', 'Accounts')
     RequiredCollectorsMode = 'Any'
     UsesBaseline           = $true
-    # Geplande taken, diensten en manipulatie van accounts
-    MitreAttack            = @('T1053', 'T1543', 'T1098')
+    # Geplande taken, diensten, accounts manipuleren, andere autostarts en nieuwe accounts.
+    # Elk signaal krijgt enkel de techniek die erbij past.
+    MitreAttack            = @('T1053', 'T1543', 'T1098', 'T1547', 'T1136')
     Recommendation         = 'Vraag na of iemand dit bewust geïnstalleerd of gewijzigd heeft (programma, update, nieuwe collega). Is het in orde, neem dan een nieuwe baseline.'
     DefaultWeight          = 2
     Version                = '1.0.0'

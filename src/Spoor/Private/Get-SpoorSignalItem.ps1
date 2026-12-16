@@ -55,9 +55,11 @@
                     break
                 }
             }
-            if ($gelijk) {
+            $pad = "$(& $lees $item 'ImagePath', 'ExecutablePath')" -replace '^\\\\\?\\', ''
+            # Een Key is niet altijd uniek: een item over een ander bestand hoort hier niet bij
+            if ($gelijk -and ($Signal.SubjectType -ne 'File' -or $pad -eq $Signal.SubjectKey)) {
                 [PSCustomObject]@{
-                    Path            = "$(& $lees $item 'ImagePath', 'ExecutablePath')" -replace '^\\\\\?\\', ''
+                    Path            = $pad
                     SignatureStatus = & $lees $item 'SignatureStatus'
                     Signer          = & $lees $item 'Signer'
                     Sha256          = & $lees $item 'Sha256'

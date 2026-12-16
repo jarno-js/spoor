@@ -59,9 +59,9 @@ foreach ($verschil in $Context.BaselineDiff) {
             $pad = $verschil.Key
             $onderwerp = $item.Entry
         }
-        # T1543 = dienst, T1053 = geplande taak, T1547 = andere autostart bij het aanmelden
+        # T1543 = dienst of driver, T1053 = geplande taak, T1547 = andere autostart bij het aanmelden
         $techniek = switch ($item.Category) {
-            'Services' { 'T1543' }
+            { $_ -in @('Services', 'Drivers') } { 'T1543' }
             'ScheduledTasks' { 'T1053' }
             default { 'T1547' }
         }

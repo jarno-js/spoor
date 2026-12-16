@@ -14,6 +14,7 @@
         'Compare-SpoorBaseline',
         'Get-SpoorConfig',
         'Install-SpoorTool',
+        'Invoke-SpoorAnalysis',
         'Invoke-SpoorCollection',
         'New-SpoorBaseline',
         'New-SpoorClientPackage',

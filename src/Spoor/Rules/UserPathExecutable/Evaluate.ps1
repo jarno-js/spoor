@@ -87,7 +87,7 @@ foreach ($bron in $bronnen) {
             $uitleg = "Geldig ondertekend door $($namen -join ' / '), maar die staat niet in TrustedPublishers."
         }
 
-        $eersteTijd = @($items | ForEach-Object { $_.($bron.Tijd) } | Where-Object { $_ } | Sort-Object)[0]
+        $eersteTijd = $items | ForEach-Object { $_.($bron.Tijd) } | Where-Object { $_ } | Sort-Object | Select-Object -First 1
         if ($eersteTijd -is [datetime]) {
             $eersteTijd = $eersteTijd.ToUniversalTime().ToString('o')
         }
