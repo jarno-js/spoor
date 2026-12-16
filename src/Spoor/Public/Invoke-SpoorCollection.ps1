@@ -15,7 +15,10 @@
         Heeft een pc een baseline (New-SpoorBaseline), dan wordt de run daarmee vergeleken en
         komen de verschillen in '<PC>\baseline-diff.json'.
 
-        Daarna volgen automatisch het rapport (New-SpoorReport) en het verzegelen tot een
+        Daarna beoordelen de regels uit Rules.Enabled de sporen. Dat resultaat komt in
+        '<PC>\analysis.json'; zie Invoke-SpoorAnalysis.
+
+        Tot slot volgen automatisch het rapport (New-SpoorReport) en het verzegelen tot een
         bewijspakket (New-SpoorEvidencePackage), in die volgorde: zo is ook het rapport
         beschermd. Na het verzegelen hoort er niets meer aan de map te wijzigen.
 
@@ -41,6 +44,9 @@
 
     .PARAMETER NoBaselineCompare
         Vergelijkt niet met de baseline.
+
+    .PARAMETER NoAnalysis
+        Beoordeelt de sporen niet met de detectieregels.
 
     .EXAMPLE
         Invoke-SpoorCollection
@@ -85,7 +91,11 @@
 
         [Parameter()]
         [switch]
-        $NoBaselineCompare
+        $NoBaselineCompare,
+
+        [Parameter()]
+        [switch]
+        $NoAnalysis
     )
 
     $InformationPreference = 'Continue'
@@ -171,6 +181,23 @@
         }
     }
 
+    # Ook voor het rapport en het verzegelen, om dezelfde reden als de vergelijking
+    $bevindingen = [System.Collections.Generic.List[PSCustomObject]]::new()
+    if (-not $NoAnalysis) {
+        foreach ($computer in (Get-SpoorRunInfo -Path $runMap).Computers) {
+            try {
+                $analyse = Invoke-SpoorComputerAnalysis -Config $config -RunPath $runMap -Computer $computer
+                Export-SpoorAnalysis -Analysis $analyse -Path (Join-Path -Path $runMap -ChildPath $computer.ComputerName)
+                foreach ($bevinding in $analyse.Findings) {
+                    $bevindingen.Add($bevinding)
+                }
+            } catch {
+                # Het bewijs is er al: een mislukte analyse kan later opnieuw
+                Write-SpoorLog -Message "$($computer.ComputerName) kon niet geanalyseerd worden: $($_.Exception.Message)" -Level Error -ComputerName $computer.ComputerName -Component 'Analysis'
+            }
+        }
+    }
+
     $rapportPad = $null
     $manifestHash = $null
     $zipPad = $null
@@ -200,5 +227,6 @@
         ZipPath         = $zipPad
         Results         = $resultaten.ToArray()
         BaselineChanges = $verschillen.ToArray()
+        Findings        = $bevindingen.ToArray()
     }
 }
