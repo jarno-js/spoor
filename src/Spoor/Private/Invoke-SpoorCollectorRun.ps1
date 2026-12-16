@@ -30,7 +30,8 @@
     .PARAMETER RunId
         De id van deze run, voor de naam van de tijdelijke map op de doel-pc.
 
-    .PARAMETER Local        Voert de collector uit op deze pc, zonder remoting.
+    .PARAMETER Local
+        Voert de collector uit op deze pc, zonder remoting.
 
     .EXAMPLE
         Invoke-SpoorCollectorRun -Collector $collector -Options $opties -ComputerName 'PC-01' -Session $sessie
@@ -199,7 +200,8 @@
         Message       = $melding
         ItemCount     = $data.Count
         # Zo is later te verklaren welk programma Spoor op de pc gezet en uitgevoerd heeft
-        ToolsUsed     = @($tools | Select-Object -Property Name, Sha256, Version)        # Altijd een array, ook bij één object: dan heeft de JSON steeds dezelfde vorm
+        ToolsUsed     = @($tools | Select-Object -Property Name, Sha256, Version)
+        # Altijd een array, ook bij één object: dan heeft de JSON steeds dezelfde vorm
         Data          = $data.ToArray()
     }
 }

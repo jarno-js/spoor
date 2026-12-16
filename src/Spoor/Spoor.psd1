@@ -11,13 +11,17 @@
 
     # Expliciet opgesomd (geen wildcard): dit is het volledige, bewuste publieke oppervlak van de module
     FunctionsToExport     = @(
+        'Compare-SpoorBaseline',
         'Get-SpoorConfig',
+        'Install-SpoorTool',
         'Invoke-SpoorCollection',
+        'New-SpoorBaseline',
         'New-SpoorClientPackage',
         'New-SpoorEvidencePackage',
         'New-SpoorReport',
         'New-SpoorSession',
         'Register-SpoorClient',
+        'Set-SpoorBaseline',
         'Test-SpoorConfig',
         'Test-SpoorConnection',
         'Test-SpoorEvidencePackage',
