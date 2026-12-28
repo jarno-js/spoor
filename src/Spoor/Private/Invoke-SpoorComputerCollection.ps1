@@ -126,11 +126,15 @@
                 $maxDuurSeconden = $item.TimeoutSeconds
             }
 
-            # SpoorAccountName generiek meegeven (zoals ToolPaths hieronder): enkel de collector
-            # Events gebruikt dit vandaag (om zijn eigen aanmeldingen als 'Spoor-voetafdruk' te
-            # herkennen, zie Fix 7), maar de kern hoeft daarvoor geen collector bij naam te kennen.
+            # SpoorAccountName en ManagementHostIPAddress generiek meegeven (zoals ToolPaths
+            # hieronder): enkel de collectors Events, resp. Network gebruiken dit vandaag (om
+            # hun eigen voetafdruk te herkennen, zie Fix 7 resp. deel 9), maar de kern hoeft
+            # daarvoor geen collector bij naam te kennen.
             $collectorOpties = Get-SpoorCollectorOption -Collector $item -Config $Config
             $collectorOpties.SpoorAccountName = Get-SpoorAccountName -Config $Config
+            if ($Config.Contains('ManagementHost') -and $Config.ManagementHost.Contains('IPAddress')) {
+                $collectorOpties.ManagementHostIPAddress = $Config.ManagementHost.IPAddress
+            }
 
             $envelop = Invoke-SpoorCollectorRun -Collector $item -Options $collectorOpties -MaxDurationSeconds $maxDuurSeconden @doel
 
