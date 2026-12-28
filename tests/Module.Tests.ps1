@@ -2,7 +2,7 @@ BeforeAll {
     $script:ManifestPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psd1'
     $script:ModulePath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psm1'
     $script:SrcPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src'
-    $script:VerwachteFuncties = @('Compare-SpoorBaseline', 'Install-SpoorTool', 'New-SpoorBaseline', 'Set-SpoorBaseline', 'New-SpoorEvidencePackage', 'New-SpoorReport', 'Test-SpoorEvidencePackage', 'Get-SpoorConfig', 'Invoke-SpoorAnalysis', 'Invoke-SpoorCollection', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient')
+    $script:VerwachteFuncties = @('Compare-SpoorBaseline', 'Disable-SpoorLogging', 'Enable-SpoorLogging', 'Get-SpoorLoggingStatus', 'Install-SpoorTool', 'New-SpoorBaseline', 'Set-SpoorBaseline', 'New-SpoorEvidencePackage', 'New-SpoorReport', 'Test-SpoorEvidencePackage', 'Get-SpoorConfig', 'Invoke-SpoorAnalysis', 'Invoke-SpoorCollection', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient')
 
     Import-Module -Name $script:ModulePath -Force
 }

@@ -137,6 +137,56 @@
         </View>
 
         <View>
+            <!-- Enable-/Disable-SpoorLogging: Items (per instelling Voor/Na/Gewijzigd) is een
+                 geneste lijst, hier bewust niet uitgeschreven om de rij per pc leesbaar te
+                 houden; zie .Items voor het detail. -->
+            <Name>Spoor.LoggingResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.LoggingResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label><Width>60</Width></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+
+        <View>
+            <!-- Get-SpoorLoggingStatus: zelfde opmerking als Spoor.LoggingResult hierboven. -->
+            <Name>Spoor.LoggingStatusResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.LoggingStatusResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label><Width>60</Width></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+
+        <View>
             <Name>Spoor.BaselineResult</Name>
             <ViewSelectedBy>
                 <TypeName>Spoor.BaselineResult</TypeName>

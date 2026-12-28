@@ -51,6 +51,9 @@ function Get-SpoorEnvironmentCommand {
         Unregister       = @{ Werkwoord = 'Unregister'; Ding = 'Client' }
         NewSession       = @{ Werkwoord = 'New'; Ding = 'Session' }
         TestConnection   = @{ Werkwoord = 'Test'; Ding = 'Connection' }
+        EnableLogging    = @{ Werkwoord = 'Enable'; Ding = 'Logging' }
+        DisableLogging   = @{ Werkwoord = 'Disable'; Ding = 'Logging' }
+        GetLoggingStatus = @{ Werkwoord = 'Get'; Ding = 'LoggingStatus' }
     }
 
     if (-not $operatieMapping.Contains($Operation)) {

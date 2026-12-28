@@ -68,6 +68,9 @@ fout: de omgeving ondersteunt die operatie niet.
 | `Unregister`        | Maakt de registratie van een doel-pc op de beheer-pc ongedaan        | Deel 3 |
 | `NewSession`        | Maakt een (remote) sessie naar een geregistreerde doel-pc             | Deel 3 |
 | `TestConnection`    | Controleert of een doel-pc bereikbaar en correct geconfigureerd is    | Deel 3 |
+| `EnableLogging`     | Zet logging aan via lokaal beleid (auditpol, register, loggrootte)   | Deel 8 |
+| `DisableLogging`    | Draait `EnableLogging` exact terug                                    | Deel 8 |
+| `GetLoggingStatus`  | Leest enkel of de logging-instellingen van `EnableLogging` aanstaan   | Deel 8 |
 
 De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie krijgt
 `-Config`, de hashtable van `Get-SpoorConfig`:
@@ -79,6 +82,24 @@ De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie kr
 | `Unregister`      | `Unregister-Spoor<Naam>Client`  | `-ComputerName`                                             | niets |
 | `NewSession`      | `New-Spoor<Naam>Session`        | `-ComputerName`, `-OpenTimeoutSeconds`, `-OperationTimeoutSeconds` | de PSSession-objecten |
 | `TestConnection`  | `Test-Spoor<Naam>Connection`    | `-ComputerName`                                             | per pc: ComputerName, PortOpen, SessionOk, RemoteComputerName, Edition, PSVersion, IsAdmin, Status, Message |
+| `EnableLogging`   | `Enable-Spoor<Naam>Logging`     | `-ComputerName`                                             | per pc: ComputerName, Items (per instelling: Voor, Na, Gewijzigd), Status, Message |
+| `DisableLogging`  | `Disable-Spoor<Naam>Logging`    | `-ComputerName`                                             | per pc: ComputerName, Status, Message |
+| `GetLoggingStatus`| `Get-Spoor<Naam>LoggingStatus`  | `-ComputerName`                                             | per pc: ComputerName, Items (per instelling: Desired, Current, IsOk), Status, Message |
+
+### Code die op de doel-pc draait, buiten `Client/`
+
+`EnableLogging`/`DisableLogging`/`GetLoggingStatus` voeren hun eigenlijke werk (auditpol,
+register, wevtutil) uit OP DE DOEL-PC: via de sessie, of lokaal met `-Local` (zie de generieke
+`Enable-SpoorLogging` e.a. in `Public/`). Die code moet dus **ook** Windows PowerShell
+5.1-compatibel en standalone zijn, net als `Collect.ps1` van een collector — maar in
+tegenstelling tot een collector hoort ze niet bij een vaste, door de kern ontdekte map. Een
+omgeving die zulke code nodig heeft, zet ze in een submap `Remote/` (naast `Client/`):
+`Spoor.psm1` laadt `Environments/<Naam>/*.ps1` met `-Depth 1`, dus een bestand in `Remote/`
+(of `Client/`) wordt NOOIT automatisch door de module ingelezen. De gewone functie in
+`Environments/<Naam>/` (die wél door de module geladen wordt en dus `$PSScriptRoot` mag
+gebruiken) leest zo'n bestand zelf in en zet de tekst om naar een scriptblock, net zoals
+`Get-SpoorCollector` dat met `Collect.ps1` doet — zie
+`Environments/Workgroup/Remote/SpoorWorkgroupLoggingAction.ps1`.
 
 ## Waar registraties bewaard worden
 
