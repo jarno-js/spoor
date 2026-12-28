@@ -5,8 +5,12 @@
 
     .DESCRIPTION
         Voert de gekozen collectors uit op elke pc, het meest vluchtige spoor eerst, en bewaart
-        de resultaten als JSON in '<Output.Path>\Collections\<datum-tijd>_<run>\<PC>\'. Een pc die
-        niet bereikbaar is of een collector die faalt, houdt de rest niet tegen. Geeft één
+        de resultaten als JSON in '<Output.Path>\Collections\<datum-tijd>_<run>\<PC>\'. Meerdere
+        pc's worden PARALLEL verzameld (thread jobs, hoogstens Connection.ThrottleLimit
+        tegelijk; zie Invoke-SpoorParallelCollection), want op een VM duurde één pc tot 16
+        minuten. Enkel -Local blijft enkelvoudig: één pc, zonder remoting, dus geen threads
+        nodig. Een pc die niet bereikbaar is of een collector die faalt, houdt de rest niet
+        tegen. Geeft één
         samenvattend object terug (type 'Spoor.CollectionResult'); Results daarin krijgt het
         type 'Spoor.CollectionRunResult' (zie Spoor.Format.ps1xml): een kale aanroep toont
         daardoor een nette samenvatting, zonder dat deze functie zelf eerst een tabel moet
@@ -147,15 +151,23 @@
     Write-SpoorLog -Message "Verzamelen gestart op $($computers.Count) pc('s) met: $($collectors.Name -join ', ')." -Level Info -Component 'Collection'
 
     $resultaten = [System.Collections.Generic.List[PSCustomObject]]::new()
-    $nummer = 0
-    foreach ($naam in $computers) {
-        $nummer++
-        Write-Progress -Id 0 -Activity 'Spoor verzamelt sporen' -Status "Pc $nummer/$($computers.Count): $naam" -PercentComplete (100 * ($nummer - 1) / $computers.Count)
-
-        Invoke-SpoorComputerCollection -Config $config -ComputerName $naam -Collector $collectors -Path $runMap -RunId $runId -Local:$Local |
+    if ($Local) {
+        # Eén pc, geen threads nodig (en geen credential: -Local gaat nooit over het netwerk).
+        Write-Progress -Id 0 -Activity 'Spoor verzamelt sporen' -Status $computers[0]
+        Invoke-SpoorComputerCollection -Config $config -ComputerName $computers[0] -Collector $collectors -Path $runMap -RunId $runId -Local |
+            ForEach-Object { $resultaten.Add($_) }
+        Write-Progress -Id 0 -Activity 'Spoor verzamelt sporen' -Completed
+    } else {
+        # Meerdere pc's: parallel, met thread jobs (zie Invoke-SpoorParallelCollection voor de
+        # volledige uitleg, o.a. waarom geen Invoke-Command -ComputerName <lijst>).
+        $throttleLimit = 4
+        if ($config.Contains('Connection') -and $config.Connection.Contains('ThrottleLimit')) {
+            $throttleLimit = $config.Connection.ThrottleLimit
+        }
+        Write-SpoorLog -Message "Parallel verzamelen met ThrottleLimit $throttleLimit." -Level Info -Component 'Collection'
+        Invoke-SpoorParallelCollection -Config $config -ComputerName $computers -Collector $collectors -Path $runMap -RunId $runId -ThrottleLimit $throttleLimit |
             ForEach-Object { $resultaten.Add($_) }
     }
-    Write-Progress -Id 0 -Activity 'Spoor verzamelt sporen' -Completed
 
     # 'Spoor.CollectionRunResult' (zie Spoor.Format.ps1xml): een kale aanroep van deze functie
     # toont daardoor enkel de samenvatting hieronder (Spoor.CollectionResult), en $run.Results

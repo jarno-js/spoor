@@ -19,7 +19,7 @@ BeforeAll {
 }
 
 AfterAll {
-    Remove-Variable -Name SpoorTestConfig, SpoorTestCollectors, SpoorTestDodePc, SpoorTestSessie -Scope Global -ErrorAction SilentlyContinue
+    Remove-Variable -Name SpoorTestConfig, SpoorTestCollectors, SpoorTestDodePc, SpoorTestSessie, SpoorTestCredential -Scope Global -ErrorAction SilentlyContinue
     Remove-SpoorTestStub
     Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
 }
@@ -35,6 +35,7 @@ Describe 'Invoke-SpoorCollection' {
         )
         $global:SpoorTestDodePc = @()
         $global:SpoorTestSessie = [System.Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([System.Management.Automation.Runspaces.PSSession])
+        $global:SpoorTestCredential = [pscredential]::new('spoor-admin', (ConvertTo-SecureString -String 'x' -AsPlainText -Force))
 
         Mock -ModuleName Spoor -CommandName Get-SpoorConfig -MockWith { $global:SpoorTestConfig }
         Mock -ModuleName Spoor -CommandName Write-Information
@@ -43,15 +44,46 @@ Describe 'Invoke-SpoorCollection' {
         Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith { $global:SpoorTestCollectors }
         Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
             {
-                [CmdletBinding()] param([hashtable]$Config, [string]$ComputerName)
+                [CmdletBinding()] param([hashtable]$Config, [string]$ComputerName, [pscredential]$Credential)
                 if ($ComputerName -in $global:SpoorTestDodePc) { Write-Error "$ComputerName is niet bereikbaar." } else { $global:SpoorTestSessie }
             }
         } -ParameterFilter { $Operation -eq 'NewSession' }
+        # Elke pc krijgt hier dezelfde (nep)credential: deze tests gaan niet over de kluis zelf
+        # (zie EnableDisableGetLogging/LoggingCommands voor die kant), enkel over wie ze ophaalt.
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
+            {
+                [CmdletBinding()] param([hashtable]$Config, [string[]]$ComputerName)
+                foreach ($naam in $ComputerName) {
+                    [PSCustomObject]@{ ComputerName = $naam; Credential = $global:SpoorTestCredential; Status = 'OK'; Message = '' }
+                }
+            }
+        } -ParameterFilter { $Operation -eq 'GetCredentials' }
         # "Remote" uitvoeren betekent hier: het meegestuurde scriptblock draaien via
         # Start-ThreadJob, zodat Invoke-SpoorCollectorRun's -AsJob (Fix 4) een ECHTE job krijgt
         # (Receive-Job/Stop-Job/Remove-Job werken enkel op een echte job)
         Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith { Start-ThreadJob -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList }
         Mock -ModuleName Spoor -CommandName Remove-PSSession
+
+        # Invoke-SpoorParallelCollection importeert de module opnieuw in een ECHTE thread job
+        # (zie Invoke-SpoorParallelCollection.ps1): die nieuwe runspace kent GEEN van de mocks
+        # hierboven, en zou bovendien de ECHTE Get-SpoorCollector (de map Collectors/ op
+        # schijf) gebruiken in plaats van de nepcollectors hierboven. Voor deze tests (die de
+        # VOLLEDIGE pijplijn met nepcollectors doorlopen) draaien we Invoke-SpoorComputerCollection
+        # daarom rechtstreeks in DEZE (gemockte) runspace, en verpakken enkel het resultaat in
+        # een echte, al-voltooide thread job: Invoke-SpoorParallelCollection's eigen
+        # Receive-Job/Remove-Job/.State-afhandeling blijft zo wel degelijk echt getest (zie
+        # Invoke-SpoorParallelCollection.Tests.ps1 voor de throttle/volgorde/isolatie-tests zelf).
+        $script:EchteStartThreadJob = Get-Command -Name Start-ThreadJob -Module Microsoft.PowerShell.ThreadJob
+        Mock -ModuleName Spoor -CommandName Start-ThreadJob -MockWith {
+            # Invoke-SpoorComputerCollection is een PRIVATE functie van de module: vanuit het
+            # testbestand (buiten de module) niet rechtstreeks bij naam op te roepen, vandaar
+            # InModuleScope.
+            $resultaat = InModuleScope -ModuleName Spoor -Parameters @{ A = $ArgumentList } {
+                param($A)
+                Invoke-SpoorComputerCollection -Config $A[1] -ComputerName $A[2] -Collector $A[3] -Path $A[4] -RunId $A[5] -Credential $A[6]
+            }
+            & $script:EchteStartThreadJob -ScriptBlock { param($R) $R } -ArgumentList (, @($resultaat))
+        }
     }
 
     It 'maakt per pc een map met per collector een JSON-bestand en een collection.json' {
