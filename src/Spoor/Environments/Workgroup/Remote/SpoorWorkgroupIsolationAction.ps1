@@ -44,6 +44,18 @@
     sowieso nooit (het verlaat de netwerkkaart niet); er is dus niets om een uitzondering voor te
     maken.
 
+    WELKE PROTOCOLLEN WEL, EN WELKE (nog) NIET geblokkeerd worden: TCP, UDP (behalve DHCP) en
+    ICMPv4/ICMPv6 (behalve Neighbor Discovery, zie Get-SpoorIsolationFirewallRuleSpec) krijgen
+    elk hun EIGEN blokkeerregel, per protocol apart. Dat is nodig voor de DHCP-uitzondering
+    hierboven: zodra één regel met -Protocol Any alles blokkeert, kan geen enkele latere regel
+    daar nog een uitzondering op maken (een blokkeerregel wint altijd). Andere IP-protocollen dan
+    TCP/UDP/ICMP (bv. GRE, ESP/AH van IPsec, IGMP, ...) worden door deze regels NIET geblokkeerd:
+    ze realistisch allemaal opsommen zou deze lijst eindeloos maken, en ze zijn voor
+    lateraal bewegen of command-and-control veel minder gebruikelijk dan TCP/UDP/ICMP. Wie dat
+    toch volledig wil afsluiten, kan AllowDhcp op $false zetten: dan geldt wél één brede
+    -Protocol Any-regel (met als gevolg dat de geïsoleerde pc haar IP-adres verliest zodra de
+    DHCP-lease verloopt).
+
 .PARAMETER Action
     'Enable', 'Disable', 'Confirm' of 'GetStatus'.
 
@@ -127,6 +139,23 @@ function Get-SpoorIsolationFirewallRuleSpec {
             @{ Name = 'Spoor-Isolatie-TCP-Uit'; Direction = 'Outbound'; Protocol = 'TCP' }
             @{ Name = 'Spoor-Isolatie-UDP-In'; Direction = 'Inbound'; Protocol = 'UDP'; LocalPort = @('1-66', '69-65535') }
             @{ Name = 'Spoor-Isolatie-UDP-Uit'; Direction = 'Outbound'; Protocol = 'UDP'; LocalPort = @('1-66', '69-65535') }
+            # ICMPv4 volledig blokkeren is veilig: in tegenstelling tot ICMPv6 draagt het geen
+            # taken (zoals adresresolutie) die de eigen netwerkstack van deze pc nodig heeft om
+            # te functioneren (dat doet ARP, een apart, niet-IP-protocol dat de firewall sowieso
+            # nooit filtert).
+            @{ Name = 'Spoor-Isolatie-ICMPv4-In'; Direction = 'Inbound'; Protocol = 'ICMPv4' }
+            @{ Name = 'Spoor-Isolatie-ICMPv4-Uit'; Direction = 'Outbound'; Protocol = 'ICMPv4' }
+            # ICMPv6: ENKEL Echo Request/Reply (128/129, "ping") blokkeren, niet elk ICMPv6-type.
+            # Neighbor Discovery (Router/Neighbor Solicitation/Advertisement, Redirect: 133-137)
+            # blijft daardoor bewust WERKEN: dat is link-local adresresolutie die de eigen
+            # IPv6-stack van deze pc nodig heeft om normaal te blijven functioneren op haar eigen
+            # netwerk, los van de isolatie. De beheer-pc heeft dat sowieso niet nodig (haar
+            # IP-adres, ManagementHost.IPAddress, is altijd IPv4 - zie Test-SpoorIPv4Address), en
+            # Neighbor Discovery is link-local/niet-routeerbaar: een aanvaller op afstand kan er
+            # toch niets mee, dus blokkeren voegt voor de isolatie zelf niets toe, enkel risico op
+            # een kapotte lokale IPv6-stack.
+            @{ Name = 'Spoor-Isolatie-ICMPv6-In'; Direction = 'Inbound'; Protocol = 'ICMPv6'; IcmpType = @('128', '129') }
+            @{ Name = 'Spoor-Isolatie-ICMPv6-Uit'; Direction = 'Outbound'; Protocol = 'ICMPv6'; IcmpType = @('128', '129') }
         )
     }
 
@@ -228,6 +257,9 @@ function Enable-SpoorIsolationResult {
             }
             if ($spec.ContainsKey('LocalPort')) {
                 $regelParameters.LocalPort = $spec.LocalPort
+            }
+            if ($spec.ContainsKey('IcmpType')) {
+                $regelParameters.IcmpType = $spec.IcmpType
             }
             New-NetFirewallRule @regelParameters | Out-Null
         }

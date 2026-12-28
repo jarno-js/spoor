@@ -360,12 +360,32 @@ Undo-SpoorContainment -ComputerName 'PC-01'
 ```
 
 Spoor zet op de doel-pc firewall-**blokkeerregels** (groep 'Spoor Isolatie', inkomend én
-uitgaand) die al het verkeer tegenhouden behalve van/naar het IP-adres van de beheer-pc, en alle
-IPv6-verkeer. Bewust geen blokkeerregels (en niet enkel de standaardactie van de firewall
-wijzigen): in Windows Firewall wint een blokkeerregel altijd van een toestaanregel, dus enkel een
-EXPLICIETE regel kan bestaande, al jarenlang opgebouwde toestaanregels overstemmen. DHCP
-(UDP 67/68) blijft toegelaten (`Containment.AllowDhcp`), anders verliest de geïsoleerde pc na
-verloop van tijd haar eigen IP-adres en daarmee alsnog haar bereikbaarheid.
+uitgaand, voor TCP, UDP en ICMP apart) die al het verkeer tegenhouden behalve van/naar het
+IP-adres van de beheer-pc, en alle IPv6-verkeer. Bewust GEEN wijziging van enkel de
+standaardactie van de firewall: in Windows Firewall wint een blokkeerregel altijd van een
+toestaanregel, dus enkel een EXPLICIETE regel kan bestaande, al jarenlang opgebouwde
+toestaanregels overstemmen.
+
+Twee bewuste uitzonderingen, allebei om te vermijden dat de isolatie de geïsoleerde pc zelf
+onnodig kapotmaakt (niet om de isolatie zelf lekker te maken):
+- **DHCP** (UDP 67/68) blijft toegelaten (`Containment.AllowDhcp`): anders verliest de
+  geïsoleerde pc na verloop van tijd haar eigen IP-adres en daarmee alsnog haar bereikbaarheid.
+- **ICMPv6 Neighbor Discovery** (Router/Neighbor Solicitation/Advertisement, Redirect) blijft
+  toegelaten: dat is link-local adresresolutie die de eigen IPv6-stack van de pc nodig heeft om
+  normaal te blijven werken op haar eigen netwerk. De beheer-pc heeft er sowieso niets aan (haar
+  adres is altijd IPv4), en Neighbor Discovery is niet routeerbaar, dus een aanvaller op afstand
+  kan er niets mee: blokkeren zou enkel risico geven, niet de isolatie effectiever maken. Van
+  ICMPv6 wordt daarom enkel Echo Request/Reply (ping) geblokkeerd; van ICMPv4 (dat geen
+  vergelijkbare taak heeft) gewoon alles.
+
+Omdat elke uitzondering een EIGEN blokkeerregel per protocol vereist (een blokkeerregel met
+-Protocol Any zou de latere, specifiekere uitzonderingen zelf ook blokkeren — zie hierboven),
+dekken deze regels enkel TCP, UDP en ICMP. Andere IP-protocollen (bv. GRE, IPsec ESP/AH, IGMP,
+...) worden NIET apart geblokkeerd: die allemaal opsommen zou de regelset eindeloos maken, en ze
+zijn voor lateraal bewegen of command-and-control veel minder gebruikelijk. Zet
+`Containment.AllowDhcp` op `$false` om in plaats daarvan één brede `-Protocol Any`-regel te
+gebruiken (dan ook ÉCHT alles, inclusief DHCP en Neighbor Discovery): de geïsoleerde pc verliest
+dan wel na verloop van tijd haar IP-adres.
 
 **Veiligheidsnet:** vóór de wijziging maakt de doel-pc een eenmalige geplande taak (als SYSTEM)
 die de isolatie na `Containment.ConfirmSeconds` (standaard 120 s) automatisch terugdraait. Spoor

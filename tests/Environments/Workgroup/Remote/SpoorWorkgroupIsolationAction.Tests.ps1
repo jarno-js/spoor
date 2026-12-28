@@ -87,10 +87,10 @@ Describe 'SpoorWorkgroupIsolationAction' {
             $resultaat
         }
         Mock -CommandName New-NetFirewallRule -MockWith {
-            param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $LocalPort, $Action, $Profile, $Enabled)
+            param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $LocalPort, $IcmpType, $Action, $Profile, $Enabled)
             $global:FirewallRules.Add([PSCustomObject]@{
                     Name = $Name; DisplayName = $DisplayName; Group = $Group; Direction = $Direction; Protocol = $Protocol
-                    RemoteAddress = $RemoteAddress; LocalPort = $LocalPort; Action = $Action
+                    RemoteAddress = $RemoteAddress; LocalPort = $LocalPort; IcmpType = $IcmpType; Action = $Action
                 })
         }
         Mock -CommandName Remove-NetFirewallRule -MockWith {
@@ -220,9 +220,27 @@ Describe 'SpoorWorkgroupIsolationAction' {
             $global:FirewallRules.Count | Should -Be 0
         }
 
-        It 'geeft het aantal regels terug' {
+        It 'geeft het aantal regels terug (TCP, UDP, ICMPv4, ICMPv6: elk in+uit = 8)' {
             $resultaat = & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x'
-            $resultaat.RuleCount | Should -Be 4
+            $resultaat.RuleCount | Should -Be 8
+        }
+
+        It 'blokkeert ICMPv4 volledig, en ICMPv6 enkel Echo Request/Reply (Neighbor Discovery blijft open)' {
+            & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x' | Out-Null
+
+            $icmp4Regels = @($global:FirewallRules | Where-Object { $_.Group -eq 'Spoor Isolatie' -and $_.Protocol -eq 'ICMPv4' })
+            $icmp4Regels.Count | Should -Be 2
+            @($icmp4Regels | Where-Object Direction -EQ 'Inbound').Count | Should -Be 1
+            @($icmp4Regels | Where-Object Direction -EQ 'Outbound').Count | Should -Be 1
+
+            $icmp6Regels = @($global:FirewallRules | Where-Object { $_.Group -eq 'Spoor Isolatie' -and $_.Protocol -eq 'ICMPv6' })
+            $icmp6Regels.Count | Should -Be 2
+            foreach ($regel in $icmp6Regels) {
+                $regel.RemoteAddress | Should -Contain '::/0'
+                # 128/129 = Echo Request/Reply (ping); 133-137 (Neighbor Discovery) staan er NIET
+                # bij, en worden dus niet geblokkeerd (zie de WHY bovenaan het actiescript).
+                $regel.IcmpType | Should -Be @('128', '129')
+            }
         }
 
         It 'registreert het veiligheidsnet VOOR de eerste firewallregel gemaakt wordt' {
@@ -350,7 +368,7 @@ Describe 'SpoorWorkgroupIsolationAction' {
             $resultaat.IsIsolated | Should -Be $true
             $resultaat.IsolatedBy | Should -Be 'BEHEER\jan'
             $resultaat.Reason | Should -Be 'Verdachte C2'
-            $resultaat.RuleCount | Should -Be 4
+            $resultaat.RuleCount | Should -Be 8
             $resultaat.SafetyTaskPresent | Should -Be $true
 
             & $script:Actie -Action Confirm | Out-Null
