@@ -331,9 +331,9 @@ Een bestand dat VirusTotal als kwaadaardig herkent, telt als een **onafhankelijk
 (`RuleId` `VT`): is hetzelfde bestand ook al door bv. R1 aangewezen, dan wordt die bevinding
 Kritiek (twee verschillende regels over hetzelfde bestand). Staat VirusTotal het bestand niet,
 dan verschijnt enkel het resultaat in het rapport ("VirusTotal: 0/70"), zonder het bestand
-zwaarder te laten wegen. Is de hash onbekend bij VirusTotal (nooit gezien), dan telt dat zelf ook
-als een (zwak, gewicht 0) onafhankelijk signaal — vreemd genoeg maakt dat een combinatie met een
-andere regel toch Kritiek, net omdat het dan om twee verschillende aanwijzingen gaat.
+zwaarder te laten wegen. Is de hash onbekend bij VirusTotal (nooit gezien), dan geeft dat ook een
+signaal, maar met gewicht 0: louter informatief ("zeldzaam of nieuw bestand"), het blijft bij de
+bevinding staan maar telt niet mee voor Kritiek (dat vereist regels die ECHT iets zeggen).
 
 ```powershell
 Invoke-SpoorCollection -NoVirusTotal      # of Invoke-SpoorAnalysis -NoVirusTotal

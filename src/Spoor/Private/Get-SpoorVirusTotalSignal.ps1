@@ -20,8 +20,9 @@
 
         0 detecties bij VirusTotal geeft bewust GEEN signaal (een bekend, schoon bestand mag de
         analyse niet verzwaren), maar het rapport blijft wel zichtbaar bij de bevinding. Onbekend
-        bij VirusTotal (nooit geziene hash) geeft net wel een signaal, met gewicht 0: op zich
-        geen aanwijzing, maar telt WEL mee als aparte, onafhankelijke regel voor Kritiek.
+        bij VirusTotal (nooit geziene hash) geeft net wel een signaal, met gewicht 0: louter
+        informatief (zie Merge-SpoorSignal), het blijft bij de bevinding staan maar telt NIET mee
+        voor Kritiek, want op zich is "nooit gezien" geen aanwijzing van iets fout.
 
     .PARAMETER Signal
         Alle signalen van de regels voor deze pc, VOOR de allowlist.

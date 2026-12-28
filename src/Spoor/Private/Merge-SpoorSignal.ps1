@@ -14,6 +14,11 @@
         aantal verschillende regels en niet de score. Een regel die hetzelfde twee keer ziet (als
         proces en als autostart), of een regel met een heel hoog gewicht, blijft een Waarschuwing.
 
+        Voor Kritiek telt enkel een regel die hier ECHT iets over zegt: een signaal met Weight 0
+        (bv. "onbekend bij VirusTotal: zeldzaam of nieuw bestand") is op zich geen aanwijzing en
+        telt dus niet mee in dat aantal. Zo'n signaal blijft wel gewoon bij de bevinding (Signals,
+        het rapport): louter informatief, maar niet weggegooid.
+
     .PARAMETER Signal
         De signalen van alle regels voor deze pc.
 
@@ -67,10 +72,15 @@
         $signalen = @($groep.Group | Sort-Object -Property Weight -Descending)
         $eerste = $signalen[0]
         $regelIds = @($signalen.RuleId | Sort-Object -Unique)
+        # Enkel regels met een ECHT signaal (Weight > 0) tellen mee voor Kritiek: zie de WHY
+        # hierboven. $regelIds zelf blijft wel ALLE regels bevatten (incl. gewicht 0), voor Rules
+        # en Recommendations: die horen de bevinding volledig te beschrijven, niet enkel het deel
+        # dat voor Kritiek meetelde.
+        $regelIdsMetGewicht = @($signalen | Where-Object { $_.Weight -gt 0 } | ForEach-Object { $_.RuleId } | Sort-Object -Unique)
         $score = ($signalen | Measure-Object -Property Weight -Sum).Sum
 
         $ernst = 'Info'
-        if ($regelIds.Count -ge $CriticalMinRules) {
+        if ($regelIdsMetGewicht.Count -ge $CriticalMinRules) {
             $ernst = 'Kritiek'
         } elseif ($score -ge $WarningMinWeight) {
             $ernst = 'Waarschuwing'

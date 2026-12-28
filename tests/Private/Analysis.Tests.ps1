@@ -141,4 +141,21 @@ Describe 'Merge-SpoorSignal' {
     It 'geeft niets terug zonder signalen' {
         @(Merge-Signaal -Signalen @()).Count | Should -Be 0
     }
+
+    It 'telt signalen met gewicht 0 niet mee voor Kritiek, ook niet van twee verschillende regels' {
+        $bevinding = @(Merge-Signaal -Signalen (New-Signaal -Regel 'R1' -Gewicht 0), (New-Signaal -Regel 'R2' -Gewicht 0))
+        $bevinding.Count | Should -Be 1
+        $bevinding[0].Severity | Should -Be 'Info'
+        $bevinding[0].Score | Should -Be 0
+        $bevinding[0].Rules -join ',' | Should -Be 'R1,R2'
+        $bevinding[0].Signals.Count | Should -Be 2
+    }
+
+    It 'blijft Waarschuwing (geen Kritiek) als maar één van de twee regels een echt signaal (gewicht > 0) geeft' {
+        $bevinding = @(Merge-Signaal -Signalen (New-Signaal -Regel 'R1' -Gewicht 3), (New-Signaal -Regel 'R2' -Gewicht 0))
+        $bevinding[0].Severity | Should -Be 'Waarschuwing'
+        $bevinding[0].Score | Should -Be 3
+        # Het gewicht-0-signaal blijft wel zichtbaar bij de bevinding
+        $bevinding[0].Signals.RuleId | Should -Contain 'R2'
+    }
 }

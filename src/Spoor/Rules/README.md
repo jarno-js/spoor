@@ -81,6 +81,8 @@ velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
 
 Daarnaast bestaat `RuleId` `VT` (VirusTotal, deel 10): geen map hier, maar een vaste verrijking
 in `Invoke-SpoorComputerAnalysis` (zie `Get-SpoorVirusTotalSignal`) die draait ná alle regels
-hierboven en vóór de allowlist. Ze telt mee als een onafhankelijke regel voor Kritiek (bv. R1 +
-VT over hetzelfde bestand), op voorwaarde dat `VirusTotal.Enabled` in de configuratie op `$true`
-staat. Zie de README voor de volledige uitleg.
+hierboven en vóór de allowlist. Een VT-signaal met gewicht > 0 (kwaadaardig of verdacht) telt mee
+als een onafhankelijke regel voor Kritiek (bv. R1 + VT over hetzelfde bestand), op voorwaarde dat
+`VirusTotal.Enabled` in de configuratie op `$true` staat. "Onbekend bij VirusTotal" heeft gewicht
+0: dat is louter informatief en telt NIET mee voor Kritiek (zie `Merge-SpoorSignal`), al blijft
+het signaal wel zichtbaar bij de bevinding. Zie de README voor de volledige uitleg.

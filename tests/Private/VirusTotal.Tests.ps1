@@ -333,7 +333,7 @@ Describe 'Get-SpoorVirusTotalSignal' {
         $resultaat.Reports[0].Harmless | Should -Be 68
     }
 
-    It 'geeft gewicht 0 bij Onbekend, maar telt wel mee als aparte regel voor Kritiek' {
+    It 'geeft gewicht 0 bij Onbekend, en telt NIET mee als aparte regel voor Kritiek (louter informatief)' {
         Mock -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport -MockWith {
             @([PSCustomObject]@{ Sha256 = ('a' * 64); Status = 'Onbekend'; Malicious = $null; Suspicious = $null; Harmless = $null; Undetected = $null; MeaningfulName = $null; FirstSeen = $null; Link = 'link'; FromCache = $false; CheckedAtUtc = (Get-Date).ToString('o') })
         }
@@ -341,13 +341,16 @@ Describe 'Get-SpoorVirusTotalSignal' {
         $resultaat.Signals.Count | Should -Be 1
         $resultaat.Signals[0].Weight | Should -Be 0
 
+        # R1 (gewicht 1) + VT Onbekend (gewicht 0): geen TWEE regels met een echt signaal, dus
+        # Waarschuwing, niet Kritiek. Het VT-signaal blijft wel gewoon in de bevinding staan.
         $r1 = New-FileSignaal
         $bevinding = @(InModuleScope -ModuleName Spoor -Parameters @{ S = @($r1, $resultaat.Signals[0]) } {
                 param($S)
                 Merge-SpoorSignal -Signal $S -ComputerName 'PC-01' -Rule @([PSCustomObject]@{ Id = 'R1'; Recommendation = 'r1' }, [PSCustomObject]@{ Id = 'VT'; Recommendation = 'vt' })
             })
-        $bevinding[0].Severity | Should -Be 'Kritiek'
+        $bevinding[0].Severity | Should -Be 'Waarschuwing'
         $bevinding[0].Score | Should -Be 1
+        $bevinding[0].Signals.RuleId | Should -Contain 'VT'
     }
 
     It 'gebruikt de drempels uit Analysis.VirusTotal' {
