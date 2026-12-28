@@ -17,5 +17,9 @@
         SuspiciousPaths          = @('*\AppData\*', '*\Temp\*', '*\Downloads\*', 'C:\Users\Public\*')
         UnsignedWeight           = 3
         UntrustedPublisherWeight = 1
+        # Lichter dan UnsignedWeight: een AUTOSTART die naar een ontbrekend bestand verwijst is
+        # vaak gewoon een restant van een verwijderd/ge-update programma, geen aanvaller die zijn
+        # spoor probeert te verbergen. De handtekening kan hier sowieso niet gecontroleerd worden.
+        MissingFileWeight        = 1
     }
 }

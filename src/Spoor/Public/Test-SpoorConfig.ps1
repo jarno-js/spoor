@@ -195,6 +195,17 @@
         }
     }
 
+    # SpoorAccount (optioneel): als de sleutel er staat, moet de naam bruikbaar zijn als deel van
+    # een padpatroon (*\Users\<naam>\*, zie Invoke-SpoorComputerAnalysis). Een lokale accountnaam
+    # bevat sowieso geen \, /, * of ?, dus die komen hier niet voor.
+    if ($Config.Contains('SpoorAccount')) {
+        if ($Config.SpoorAccount -isnot [hashtable]) {
+            $fouten.Add("SpoorAccount moet een hashtable zijn (@{ ... }).")
+        } elseif ($Config.SpoorAccount.Contains('Name') -and [string]::IsNullOrWhiteSpace("$($Config.SpoorAccount.Name)")) {
+            $fouten.Add('SpoorAccount.Name mag niet leeg zijn.')
+        }
+    }
+
     # AllowedPorts (optioneel): alle poorten moeten gehele getallen van 1 t/m 65535 zijn
     if ($Config.Contains('AllowedPorts') -and $null -ne $Config.AllowedPorts) {
         if ($Config.AllowedPorts -isnot [hashtable]) {

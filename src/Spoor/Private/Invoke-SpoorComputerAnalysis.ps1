@@ -85,6 +85,12 @@
     if ($Config.Contains('Allowlist') -and $null -ne $Config.Allowlist) {
         $allowlist = @($Config.Allowlist)
     }
+    # De eigen voetafdruk van het Spoor-account (zijn profielmap) EERST: dat geldt voor élke
+    # regel en moet altijd gelden, ongeacht de Allowlist van de gebruiker. Toch zichtbaar (niet
+    # stil weg): Test-SpoorAllowlist laat het bijhorende signaal in Suppressed terechtkomen, met
+    # deze Reason.
+    $spoorAccountNaam = Get-SpoorAccountName -Config $Config
+    $allowlist = @(@{ Path = "*\Users\$spoorAccountNaam\*"; Reason = "Spoor-voetafdruk: eigen profiel van het Spoor-account ($spoorAccountNaam)." }) + $allowlist
     $drempels = @{}
     if ($Config.Contains('Analysis')) {
         $drempels = $Config.Analysis

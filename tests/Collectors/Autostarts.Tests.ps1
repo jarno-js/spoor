@@ -255,6 +255,11 @@ Describe 'Collector C2 - ingebouwd' {
             [PSCustomObject]@{ PSChildName = 'S-1-5-21-1_Classes' }
         }
         Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -like '*\Users' } -MockWith { }
+        # Standaardmock (zonder filter): Get-FileDetail roept Test-Path ook aan voor een
+        # ontbrekend bestand (C:\Bestaat Niet\weg.exe, Fix 7); zonder vangnet gooit Pester 6
+        # daar een fout.
+        $echteTestPath = Get-Command -Name Test-Path -CommandType Cmdlet
+        Mock -CommandName Test-Path -MockWith { & $echteTestPath -LiteralPath $LiteralPath }
         Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like '*Start Menu*' } -MockWith { $false }
         Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like 'Registry::*' } -MockWith {
             $LiteralPath -in @('Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run', 'Registry::HKEY_USERS\S-1-5-21-1\Software\Microsoft\Windows\CurrentVersion\Run')

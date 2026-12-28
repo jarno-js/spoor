@@ -56,6 +56,20 @@ Describe 'Regel R1 UserPathExecutable' {
         (Invoke-Regel @{ Processes = @(New-Proces -Status $null) }).Title | Should -Match 'niet te controleren'
     }
 
+    It 'geeft gewicht 1 (MissingFileWeight) aan een autostart die naar een ontbrekend bestand verwijst' {
+        $autostart = New-Autostart -Status $null
+        $autostart.Error = 'Het bestand bestaat niet'
+        $signaal = Invoke-Regel @{ Autostarts = @($autostart) }
+        $signaal.Weight | Should -Be 1
+        $signaal.Title | Should -Match 'ontbrekend bestand'
+    }
+
+    It 'blijft UnsignedWeight geven als de handtekening om een andere reden niet te controleren was' {
+        $autostart = New-Autostart -Status $null
+        $autostart.Error = 'Toegang geweigerd'
+        (Invoke-Regel @{ Autostarts = @($autostart) }).Weight | Should -Be 3
+    }
+
     It 'maakt van 20 processen van hetzelfde bestand een signaal' {
         $processen = 1..20 | ForEach-Object { New-Proces -Id $_ -Pad $(if ($_ % 2) { $script:Pad } else { "\\?\$($script:Pad.ToUpperInvariant())" }) }
         $signaal = @(Invoke-Regel @{ Processes = $processen })

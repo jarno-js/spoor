@@ -72,8 +72,16 @@ foreach ($bron in $bronnen) {
             $gewicht = $opties.UnsignedWeight
             $titel = 'Niet-ondertekend programma in een gebruikersmap'
             $uitleg = "Status van de handtekening: $($slecht.SignatureStatus)."
-            if (-not $slecht.SignatureStatus) {
-                # Niet beweren wat we niet weten: het bestand is bv. al verwijderd
+            if ("$($slecht.Error)" -match 'bestaat niet') {
+                # Een autostart die naar een VERDWENEN bestand verwijst is typisch een restant
+                # van een verwijderd of ge-update programma (bv. na een deïnstallatie), geen
+                # aanvaller die zijn spoor verbergt. Lichter dan 'niet-ondertekend': de
+                # handtekening kan hier sowieso niet gecontroleerd worden.
+                $gewicht = $opties.MissingFileWeight
+                $titel = 'Autostart naar een ontbrekend bestand'
+                $uitleg = $slecht.Error
+            } elseif (-not $slecht.SignatureStatus) {
+                # Niet beweren wat we niet weten: bv. toegang geweigerd tijdens het controleren
                 $titel = 'Programma in een gebruikersmap, handtekening niet te controleren'
                 $uitleg = "De handtekening is niet gecontroleerd. $($slecht.Error)".Trim()
             }

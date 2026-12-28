@@ -269,7 +269,14 @@ function Get-FileDetail {
                 $detail.Signer = $handtekening.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
             }
         } catch {
-            $detail.Error = $_.Exception.Message
+            # Zelfde, Nederlandse boodschap als de Autoruns-modus (Get-AutorunsItem) voor een
+            # ontbrekend bestand: R1 herkent daaraan betrouwbaar "ontbrekend", ongeacht of
+            # Autoruns of de ingebouwde methode het bestand tegenkwam (zie Fix 7).
+            if (-not (Test-Path -LiteralPath $Path)) {
+                $detail.Error = 'Het bestand bestaat niet'
+            } else {
+                $detail.Error = $_.Exception.Message
+            }
         }
         $bestandsCache[$Path] = $detail
     }

@@ -134,6 +134,28 @@ Describe 'Invoke-SpoorAnalysis' {
         (Invoke-SpoorAnalysis -RunPath (New-AnalyseRun)).Severity | Should -Be 'Waarschuwing'
     }
 
+    It 'onderdrukt de eigen voetafdruk van het Spoor-account (standaard spoor-admin), zichtbaar in Suppressed' {
+        $script:Malware = 'C:\Users\spoor-admin\AppData\Local\Microsoft\OneDrive\OneDriveStandaloneUpdater.exe'
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run | Should -BeNullOrEmpty
+        $analyse = Read-Analyse -Map $run
+        $analyse.Severity | Should -Be 'Geen bevindingen'
+        $analyse.Suppressed.Count | Should -Be 2
+        $analyse.Suppressed.Reason | Should -Match 'Spoor-voetafdruk.*spoor-admin'
+        $analyse.Signals.Count | Should -Be 0
+    }
+
+    It 'gebruikt SpoorAccount.Name uit de configuratie in plaats van de standaardnaam spoor-admin' {
+        $script:Malware = 'C:\Users\beheer\AppData\Local\Microsoft\OneDrive\OneDriveStandaloneUpdater.exe'
+        $global:SpoorTestConfig.SpoorAccount = @{ Name = 'beheer' }
+        Invoke-SpoorAnalysis -RunPath (New-AnalyseRun) | Should -BeNullOrEmpty
+    }
+
+    It 'laat een gewone gebruikersmap (geen Spoor-account) wel een signaal geven' {
+        $script:Malware = 'C:\Users\spoor-admin-maar-dan-anders\AppData\Local\Temp\updater.exe'
+        @(Invoke-SpoorAnalysis -RunPath (New-AnalyseRun)).Count | Should -Be 1
+    }
+
     It 'schrijft bij een verzegelde run in Analyses\ en laat de run intact' {
         $run = New-AnalyseRun
         $pakket = New-SpoorEvidencePackage -Path $run -Confirm:$false

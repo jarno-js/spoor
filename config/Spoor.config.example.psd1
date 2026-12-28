@@ -104,6 +104,15 @@
         VaultName = 'Spoor'  # 'Spoor' is ook de standaardwaarde als deze sleutel ontbreekt
     }
 
+    # Optioneel: het lokale account dat Initialize-SpoorClient.ps1 op elke doel-pc aanmaakt om op
+    # afstand te werken. Zijn eigen aanmelding laat ook sporen na (bv. zijn profielmap, een
+    # OneDrive-autostart die erbij hoort); de analyse onderdrukt die EIGEN voetafdruk apart,
+    # zichtbaar als 'Spoor-voetafdruk' in de onderdrukte meldingen, niet stilzwijgend. Ook te
+    # overschrijven via de omgevingsvariabele SPOOR_ACCOUNT_NAME (die gaat voor op deze sleutel).
+    SpoorAccount   = @{
+        Name = 'spoor-admin'  # 'spoor-admin' is ook de standaardwaarde als dit alles ontbreekt
+    }
+
     # Instellingen voor de (optionele) VirusTotal-verrijking van gevonden bestanden/hashes.
     VirusTotal     = @{
         ApiKeyEnvVar      = 'SPOOR_VT_APIKEY'  # Naam van de omgevingsvariabele die de API-sleutel bevat (nooit de sleutel zelf in deze config!)

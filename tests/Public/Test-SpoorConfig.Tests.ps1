@@ -214,10 +214,18 @@ Describe 'Test-SpoorConfig' {
         (Test-SpoorConfig -Config $config).IsValid | Should -Be $true
     }
 
+    It 'keurt een geldige SpoorAccount.Name goed' {
+        $config = New-GeldigeTestConfig
+        $config.SpoorAccount = @{ Name = 'beheer-account' }
+        (Test-SpoorConfig -Config $config).IsValid | Should -Be $true
+    }
+
     It 'meldt een ongeldige sleutel <Sleutel>: <Melding>' -ForEach @(
         @{ Sleutel = 'Secrets'; Waarde = 'tekst'; Melding = 'Secrets moet een hashtable' }
         @{ Sleutel = 'Secrets'; Waarde = @{ VaultName = '' }; Melding = 'Secrets.VaultName' }
         @{ Sleutel = 'Secrets'; Waarde = @{ VaultName = 'Spoor?' }; Melding = 'geen geldige kluisnaam' }
+        @{ Sleutel = 'SpoorAccount'; Waarde = 'tekst'; Melding = 'SpoorAccount moet een hashtable' }
+        @{ Sleutel = 'SpoorAccount'; Waarde = @{ Name = '' }; Melding = 'SpoorAccount.Name mag niet leeg zijn' }
         @{ Sleutel = 'Output'; Waarde = 'tekst'; Melding = 'Output moet een hashtable' }
         @{ Sleutel = 'Output'; Waarde = @{}; Melding = 'Output.Path ontbreekt' }
         @{ Sleutel = 'Logging'; Waarde = @{ Level = 'Info'; RetentionDays = 30 }; Melding = 'Logging.Path ontbreekt' }
