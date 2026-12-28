@@ -55,6 +55,9 @@
     .PARAMETER NoAnalysis
         Beoordeelt de sporen niet met de detectieregels.
 
+    .PARAMETER NoVirusTotal
+        Slaat de VirusTotal-controle van verdachte bestanden over (deel 10).
+
     .EXAMPLE
         Invoke-SpoorCollection
 
@@ -102,7 +105,11 @@
 
         [Parameter()]
         [switch]
-        $NoAnalysis
+        $NoAnalysis,
+
+        [Parameter()]
+        [switch]
+        $NoVirusTotal
     )
 
     $InformationPreference = 'Continue'
@@ -203,7 +210,7 @@
     if (-not $NoAnalysis) {
         foreach ($computer in (Get-SpoorRunInfo -Path $runMap).Computers) {
             try {
-                $analyse = Invoke-SpoorComputerAnalysis -Config $config -RunPath $runMap -Computer $computer
+                $analyse = Invoke-SpoorComputerAnalysis -Config $config -RunPath $runMap -Computer $computer -NoVirusTotal:$NoVirusTotal
                 Export-SpoorAnalysis -Analysis $analyse -Path (Join-Path -Path $runMap -ChildPath $computer.ComputerName)
                 foreach ($bevinding in $analyse.Findings) {
                     $bevindingen.Add($bevinding)

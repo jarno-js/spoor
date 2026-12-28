@@ -17,6 +17,9 @@
     .PARAMETER Computer
         Het overzicht van de pc: de inhoud van collection.json.
 
+    .PARAMETER NoVirusTotal
+        Slaat de VirusTotal-controle over (deel 10). Zie Get-SpoorVirusTotalSignal.
+
     .EXAMPLE
         Invoke-SpoorComputerAnalysis -Config $config -RunPath $run.Path -Computer $run.Computers[0]
 
@@ -38,7 +41,11 @@
         [Parameter(Mandatory)]
         [ValidateNotNull()]
         [PSCustomObject]
-        $Computer
+        $Computer,
+
+        [Parameter()]
+        [switch]
+        $NoVirusTotal
     )
 
     $naam = $Computer.ComputerName
@@ -96,8 +103,12 @@
         $drempels = $Config.Analysis
     }
 
-    $signalen = [System.Collections.Generic.List[PSCustomObject]]::new()
-    $onderdrukt = [System.Collections.Generic.List[PSCustomObject]]::new()
+    # Eerst ALLE signalen van ALLE regels verzamelen, nog zonder allowlist: de VirusTotal-
+    # verrijking hieronder moet over elk signaal kunnen kijken (ook dat van een regel die pas
+    # later in de lijst draait), en de allowlist moet ook de VT-signalen zelf kunnen onderdrukken
+    # (anders zou een toegelaten bestand toch als Kritiek gemeld worden via enkel VT + een
+    # andere regel). Vandaar deze volgorde: regels -> VirusTotal -> allowlist -> combineren.
+    $alleSignalen = [System.Collections.Generic.List[PSCustomObject]]::new()
     $regels = @(Get-SpoorRule | Where-Object { $_.Name -in $Config.Rules.Enabled })
 
     $regelResultaten = foreach ($regel in $regels) {
@@ -132,16 +143,8 @@
                 # Eerst alles verzamelen: faalt de regel halverwege, dan telt er niets van mee
                 $gevonden = @(Invoke-SpoorRule -Rule $regel -Context $context)
                 $resultaat.SignalCount = $gevonden.Count
-
                 foreach ($signaal in $gevonden) {
-                    $items = @(Get-SpoorSignalItem -Signal $signaal -Data $perId)
-                    $uitzondering = Test-SpoorAllowlist -Signal $signaal -Item $items -Allowlist $allowlist
-                    if ($null -ne $uitzondering) {
-                        # Niet weggooien: wie het rapport leest, moet kunnen nagaan wat er verzwegen is
-                        $onderdrukt.Add([PSCustomObject]@{ Reason = $uitzondering.Reason; Allowlist = $uitzondering; Signal = $signaal })
-                    } else {
-                        $signalen.Add($signaal)
-                    }
+                    $alleSignalen.Add($signaal)
                 }
             } catch {
                 $resultaat.Status = 'Fout'
@@ -153,7 +156,33 @@
         $resultaat
     }
 
-    $bevindingen = @(Merge-SpoorSignal -Signal $signalen.ToArray() -ComputerName $naam -Rule $regels @drempels)
+    # VirusTotal-verrijking (deel 10): geeft $null terug als VirusTotal niet aan staat in de
+    # configuratie, en dan verandert er verder niets (geen extra regel-rij, geen VT-sectie).
+    $vtResultaat = Get-SpoorVirusTotalSignal -Signal $alleSignalen.ToArray() -Data $perId -Config $Config -Skip:$NoVirusTotal
+    $regelsVoorMerge = $regels
+    if ($null -ne $vtResultaat) {
+        $regelResultaten = @($regelResultaten) + @($vtResultaat.RuleResult)
+        foreach ($signaal in $vtResultaat.Signals) {
+            $alleSignalen.Add($signaal)
+        }
+        $regelsVoorMerge = @($regels) + @([PSCustomObject]@{ Id = 'VT'; Recommendation = 'Bekijk het VirusTotal-rapport via de link. Verwijder of isoleer het bestand nooit enkel op basis hiervan; onderzoek het eerst zelf (false positives komen voor).' })
+    }
+
+    # Nu pas de allowlist, over ALLE signalen samen (regels + VirusTotal)
+    $signalen = [System.Collections.Generic.List[PSCustomObject]]::new()
+    $onderdrukt = [System.Collections.Generic.List[PSCustomObject]]::new()
+    foreach ($signaal in $alleSignalen) {
+        $items = @(Get-SpoorSignalItem -Signal $signaal -Data $perId)
+        $uitzondering = Test-SpoorAllowlist -Signal $signaal -Item $items -Allowlist $allowlist
+        if ($null -ne $uitzondering) {
+            # Niet weggooien: wie het rapport leest, moet kunnen nagaan wat er verzwegen is
+            $onderdrukt.Add([PSCustomObject]@{ Reason = $uitzondering.Reason; Allowlist = $uitzondering; Signal = $signaal })
+        } else {
+            $signalen.Add($signaal)
+        }
+    }
+
+    $bevindingen = @(Merge-SpoorSignal -Signal $signalen.ToArray() -ComputerName $naam -Rule $regelsVoorMerge @drempels)
 
     # 'Niets gevonden' mag enkel als er ook echt gekeken is
     $ernst = 'Niet beoordeeld'
@@ -161,6 +190,15 @@
         $ernst = $bevindingen[0].Severity
     } elseif (@($regelResultaten | Where-Object { $_.Status -eq 'OK' }).Count -gt 0) {
         $ernst = 'Geen bevindingen'
+    }
+
+    $vtSectie = [PSCustomObject]@{ Status = 'Uitgeschakeld'; Reason = $null; Requested = 0; FromCache = 0; Skipped = 0; Reports = @() }
+    if ($null -ne $vtResultaat) {
+        $vtSectie = [PSCustomObject]@{
+            Status = $vtResultaat.Status; Reason = $vtResultaat.Reason
+            Requested = $vtResultaat.Requested; FromCache = $vtResultaat.FromCache; Skipped = $vtResultaat.Skipped
+            Reports = $vtResultaat.Reports
+        }
     }
 
     return [PSCustomObject]@{
@@ -172,5 +210,6 @@
         Findings      = $bevindingen
         Signals       = $signalen.ToArray()
         Suppressed    = $onderdrukt.ToArray()
+        VirusTotal    = $vtSectie
     }
 }

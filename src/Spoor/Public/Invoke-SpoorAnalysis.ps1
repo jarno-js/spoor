@@ -23,6 +23,9 @@
     .PARAMETER ConfigPath
         Optioneel pad naar het configuratiebestand. Zie Get-SpoorConfig voor de zoekvolgorde.
 
+    .PARAMETER NoVirusTotal
+        Slaat de VirusTotal-controle van verdachte bestanden over (deel 10).
+
     .EXAMPLE
         Invoke-SpoorAnalysis -RunPath $run.Path | Where-Object Severity -eq 'Kritiek'
 
@@ -43,7 +46,11 @@
 
         [Parameter()]
         [string]
-        $ConfigPath
+        $ConfigPath,
+
+        [Parameter()]
+        [switch]
+        $NoVirusTotal
     )
 
     $InformationPreference = 'Continue'
@@ -81,7 +88,7 @@
 
     $bevindingen = [System.Collections.Generic.List[PSCustomObject]]::new()
     foreach ($computer in $computers) {
-        $analyse = Invoke-SpoorComputerAnalysis -Config $config -RunPath $run.Path -Computer $computer
+        $analyse = Invoke-SpoorComputerAnalysis -Config $config -RunPath $run.Path -Computer $computer -NoVirusTotal:$NoVirusTotal
         Export-SpoorAnalysis -Analysis $analyse -Path (Join-Path -Path $doelMap -ChildPath $computer.ComputerName)
         foreach ($bevinding in $analyse.Findings) {
             $bevindingen.Add($bevinding)
