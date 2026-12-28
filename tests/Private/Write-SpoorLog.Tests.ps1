@@ -74,6 +74,51 @@ Describe 'Write-SpoorLog' {
         }
     }
 
+    It 'verliest of vermengt geen regels onder gelijktijdige schrijvers (deel 9: parallel verzamelen)' {
+        # Elke thread job importeert de module opnieuw (net als bij echt parallel verzamelen):
+        # een gewone $script:-mutex zou dus NIET gedeeld zijn, enkel een BENOEMDE mutex werkt
+        # hier (zie Write-SpoorLog.ps1).
+        $jobs = 1..8 | ForEach-Object {
+            $i = $_
+            Start-ThreadJob -ScriptBlock {
+                param($ManifestPath, $LogBestand, $I)
+                Import-Module -Name $ManifestPath -Force -ErrorAction Stop
+                InModuleScope -ModuleName Spoor -Parameters @{ L = $LogBestand } {
+                    param($L)
+                    $script:SpoorLogState.Path = $L
+                    $script:SpoorLogState.Level = 'Debug'
+                }
+                for ($n = 0; $n -lt 25; $n++) {
+                    InModuleScope -ModuleName Spoor -Parameters @{ I = $I; N = $n } {
+                        param($I, $N)
+                        Write-SpoorLog -Message "thread $I regel $N" -Level Info -Component 'Test' -InformationAction SilentlyContinue
+                    }
+                }
+            } -ArgumentList $script:ModulePath, $script:LogBestand, $i
+        }
+        $jobs | Wait-Job | Out-Null
+        $jobs | Receive-Job -ErrorAction Stop | Out-Null
+        $jobs | Remove-Job -Force
+
+        $regels = @(Get-Content -Path $script:LogBestand)
+        $regels.Count | Should -Be 200
+
+        $ongeldig = 0
+        $gezien = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($regel in $regels) {
+            try {
+                $object = $regel | ConvertFrom-Json -ErrorAction Stop
+                # Een regel die twee geschreven regels vermengt, zou geen van beide
+                # verwachte berichten geven, of een duplicaat (dubbel geschreven/overschreven)
+                $gezien.Add($object.Message) | Out-Null
+            } catch {
+                $ongeldig++
+            }
+        }
+        $ongeldig | Should -Be 0
+        $gezien.Count | Should -Be 200
+    }
+
     It 'crasht niet als het logbestand niet schrijfbaar is' {
         InModuleScope -ModuleName Spoor -Parameters @{ TestDrivePad = $TestDrive } {
             param($TestDrivePad)

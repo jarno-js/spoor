@@ -1,0 +1,142 @@
+BeforeAll {
+    . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorTestHelpers.ps1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
+
+    function Invoke-ParallelTest {
+        param([hashtable]$Config, [string[]]$ComputerName, [int]$ThrottleLimit = 4)
+        $collector = @([PSCustomObject]@{ Id = 'C1'; Name = 'Test' })
+        InModuleScope -ModuleName Spoor -Parameters @{ C = $Config; CN = $ComputerName; Col = $collector; P = $TestDrive; T = $ThrottleLimit } {
+            param($C, $CN, $Col, $P, $T)
+            Invoke-SpoorParallelCollection -Config $C -ComputerName $CN -Collector $Col -Path $P -RunId 'run-1' -ThrottleLimit $T
+        }
+    }
+
+    function New-NepResultaat {
+        param([string]$Naam, [string]$Status = 'OK', [int]$DelayMs = 100)
+        [PSCustomObject]@{ ComputerName = $Naam; CollectorId = 'C1'; Collector = 'Test'; Status = $Status; ItemCount = 1; DurationMs = $DelayMs; Message = '' }
+    }
+}
+
+AfterAll {
+    Remove-Variable -Name SpoorTestConfig, SpoorTestPerPc, SpoorTestGetCredentialsAanroepen, SpoorTestGebeurtenissen -Scope Global -ErrorAction SilentlyContinue
+    Remove-SpoorTestStub
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Invoke-SpoorParallelCollection' {
+    BeforeEach {
+        $global:SpoorTestConfig = New-SpoorTestConfig -OutputPath (Join-Path -Path $TestDrive -ChildPath 'Output')
+        $global:SpoorTestGetCredentialsAanroepen = [System.Collections.Generic.List[string[]]]::new()
+
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
+            {
+                [CmdletBinding()] param([hashtable]$Config, [string[]]$ComputerName)
+                # Een eigen lijst (geen $global:...Add rechtstreeks): dit draait in de
+                # hoofdthread (GetCredentials wordt nooit vanuit een thread aangeroepen), dus
+                # gewoon dezelfde $global:-lijst als de rest van de test.
+                $global:SpoorTestGetCredentialsAanroepen.Add(@($ComputerName))
+                foreach ($naam in $ComputerName) {
+                    [PSCustomObject]@{ ComputerName = $naam; Credential = $null; Status = 'OK'; Message = '' }
+                }
+            }
+        } -ParameterFilter { $Operation -eq 'GetCredentials' }
+
+        # Elke "pc" is in werkelijkheid een ECHTE (snelle) Start-ThreadJob: dat test de
+        # throttle-/polling-/Receive-Job-logica van Invoke-SpoorParallelCollection zelf
+        # oprecht, zonder de module opnieuw te moeten importeren in een nieuwe runspace (dat
+        # zou de -ModuleName Spoor-mocks hier onbereikbaar maken, zie
+        # Invoke-SpoorCollection.Tests.ps1 voor dezelfde afweging).
+        $script:EchteStartThreadJob = Get-Command -Name Start-ThreadJob -Module Microsoft.PowerShell.ThreadJob
+        $global:SpoorTestGebeurtenissen = [System.Collections.Concurrent.ConcurrentQueue[object]]::new()
+        Mock -ModuleName Spoor -CommandName Start-ThreadJob -MockWith {
+            $pcNaam = $ArgumentList[2]
+            $gedrag = $global:SpoorTestPerPc[$pcNaam]
+            & $script:EchteStartThreadJob -ScriptBlock {
+                param($Gebeurtenissen, $Naam, $Gedrag)
+                $Gebeurtenissen.Enqueue([PSCustomObject]@{ Naam = $Naam; Type = 'Start'; Tijd = [datetime]::UtcNow })
+                Start-Sleep -Milliseconds $Gedrag.DelayMs
+                $Gebeurtenissen.Enqueue([PSCustomObject]@{ Naam = $Naam; Type = 'Eind'; Tijd = [datetime]::UtcNow })
+                if ($Gedrag.Gooien) {
+                    throw $Gedrag.Gooien
+                }
+                $Gedrag.Resultaat
+            } -ArgumentList $global:SpoorTestGebeurtenissen, $pcNaam, $gedrag
+        }
+    }
+
+    It 'geeft de resultaten van alle pc''s terug' {
+        $global:SpoorTestPerPc = @{
+            'PC-01' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-01') }
+            'PC-02' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-02') }
+            'PC-03' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-03') }
+        }
+        $resultaten = @(Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-01', 'PC-02', 'PC-03')
+        $resultaten.Count | Should -Be 3
+        $resultaten.ComputerName | Sort-Object | Should -Be @('PC-01', 'PC-02', 'PC-03')
+    }
+
+    It 'haalt de credentials van alle pc''s in ÉÉN keer op, in de hoofdthread' {
+        $global:SpoorTestPerPc = @{
+            'PC-01' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-01') }
+            'PC-02' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-02') }
+        }
+        Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-01', 'PC-02' | Out-Null
+
+        $global:SpoorTestGetCredentialsAanroepen.Count | Should -Be 1
+        $global:SpoorTestGetCredentialsAanroepen[0] | Sort-Object | Should -Be @('PC-01', 'PC-02')
+    }
+
+    It 'laat een mislukte of trage pc de andere niet blokkeren' {
+        $global:SpoorTestPerPc = @{
+            'PC-01' = @{ DelayMs = 10; Gooien = 'PC-01 onbereikbaar' }
+            'PC-02' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-02') }
+        }
+        $resultaten = @(Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-01', 'PC-02')
+
+        $resultaten.Count | Should -Be 2
+        ($resultaten | Where-Object ComputerName -EQ 'PC-01').Status | Should -Be 'Fout'
+        ($resultaten | Where-Object ComputerName -EQ 'PC-01').Message | Should -Match 'PC-01 onbereikbaar'
+        ($resultaten | Where-Object ComputerName -EQ 'PC-02').Status | Should -Be 'OK'
+    }
+
+    It 'geeft de resultaten altijd terug gesorteerd op pc-naam, niet op wie het eerst klaar is' {
+        # PC-C is het snelst, PC-A het traagst: zonder expliciet sorteren zou de volgorde dus
+        # C, B, A zijn.
+        $global:SpoorTestPerPc = @{
+            'PC-A' = @{ DelayMs = 300; Resultaat = (New-NepResultaat 'PC-A') }
+            'PC-B' = @{ DelayMs = 150; Resultaat = (New-NepResultaat 'PC-B') }
+            'PC-C' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-C') }
+        }
+        $resultaten = @(Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-A', 'PC-B', 'PC-C')
+        $resultaten.ComputerName | Should -Be @('PC-A', 'PC-B', 'PC-C')
+    }
+
+    It 'respecteert de ThrottleLimit: niet alle pc''s lopen tegelijk' {
+        # 4 pc's van 400 ms, ThrottleLimit 2: dat moet ongeveer 2 "rondes" duren (~800 ms),
+        # duidelijk meer dan 1 ronde (alles tegelijk, ~400 ms) en duidelijk minder dan 4
+        # rondes (volledig na elkaar, ~1600 ms). Ruime marges tegen een trage CI-machine.
+        $global:SpoorTestPerPc = @{}
+        foreach ($naam in 'PC-01', 'PC-02', 'PC-03', 'PC-04') {
+            $global:SpoorTestPerPc[$naam] = @{ DelayMs = 400; Resultaat = (New-NepResultaat $naam) }
+        }
+        $horloge = [System.Diagnostics.Stopwatch]::StartNew()
+        Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-01', 'PC-02', 'PC-03', 'PC-04' -ThrottleLimit 2 | Out-Null
+        $horloge.Stop()
+
+        # Ruime marges: de polling-lus (elke 300 ms) voegt overhead toe boven op de twee
+        # "rondes" van 400 ms. De echte, strikte controle is maxGelijktijdig hieronder.
+        $horloge.ElapsedMilliseconds | Should -BeGreaterThan 700
+        $horloge.ElapsedMilliseconds | Should -BeLessThan 2400
+
+        # Ook rechtstreeks aan de Start/Eind-tijden af te lezen: op geen enkel moment meer dan
+        # 2 pc's tegelijk "aan het lopen".
+        $gebeurtenissen = @($global:SpoorTestGebeurtenissen.ToArray() | Sort-Object Tijd)
+        $gelijktijdig = 0
+        $maxGelijktijdig = 0
+        foreach ($gebeurtenis in $gebeurtenissen) {
+            if ($gebeurtenis.Type -eq 'Start') { $gelijktijdig++ } else { $gelijktijdig-- }
+            if ($gelijktijdig -gt $maxGelijktijdig) { $maxGelijktijdig = $gelijktijdig }
+        }
+        $maxGelijktijdig | Should -BeLessOrEqual 2
+    }
+}
