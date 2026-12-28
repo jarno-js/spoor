@@ -177,6 +177,30 @@ collectors staan in [Collectors/README.md](src/Spoor/Collectors/README.md).
 Lukt het openen van een sessie te traag of duurt een collector te lang, pas dan `Connection`
 (`OpenTimeoutSeconds`, `OperationTimeoutSeconds`) aan in de configuratie.
 
+### Parallel verzamelen (meerdere pc's)
+
+Meerdere pc's worden PARALLEL verzameld (thread jobs, hoogstens `Connection.ThrottleLimit`
+tegelijk, standaard 4): op een VM duurde één pc tot 16 minuten, dus bij meerdere pc's na
+elkaar zou dat zich gewoon optellen. `-Local` blijft enkelvoudig (één pc, geen remoting, dus
+geen threads nodig).
+
+Bewust **geen** `Invoke-Command -ComputerName <lijst>`: elke pc heeft zijn eigen
+collector-volgorde, eigen tools die gekopieerd/opgeruimd worden en een eigen harde timeout per
+collector (zie `Invoke-SpoorComputerCollection`); dat past niet in één scriptblock dat alle
+pc's tegelijk zou delen. Thread jobs laten elke pc gewoon zijn volledige, ongewijzigde
+verzamel-logica doorlopen, N keer parallel, in plaats van die logica te herschrijven tot één
+gedeelde aanroep.
+
+Terwijl het verzamelen bezig is, toont de hoofdthread per pc de status (Wachten/Bezig/Klaar/
+Fout) met verstreken tijd: `Write-Progress` heeft namelijk geen zichtbaar effect als het
+vanuit een thread aangeroepen wordt. Credentials worden voor alle pc's in ÉÉN keer, in de
+hoofdthread, uit de kluis gehaald (nooit vanuit een thread: een wachtwoordprompt van
+SecretStore zou daar onzichtbaar blijven hangen), en het logbestand is veilig voor
+gelijktijdig schrijven (een benoemde mutex rond elke regel).
+
+Verhoog `Connection.ThrottleLimit` (1 t/m 16) voorzichtig: meer pc's tegelijk is sneller, maar
+belast de beheer-pc (geheugen, netwerkverbindingen) en de doel-pc's meer.
+
 ## Externe tools installeren
 
 De collector `Autostarts` vindt veel meer met Autoruns van Sysinternals. Die tool mag niet met
@@ -255,6 +279,23 @@ Allowlist = @(
   overgeslagen is. "Niet beoordeeld" betekent dus niet "in orde".
 - Na een grote Windows-update geeft R2 veel waarschuwingen. Neem dan een nieuwe baseline.
 
+### Toegelaten poorten
+
+Regel R4 (`UnusualPort`) vergelijkt elke niet-toegelaten uitgaande verbinding of luisterende
+poort (collector `Network`) met `AllowedPorts` in de configuratie:
+
+```powershell
+AllowedPorts = @{
+    Global     = @(53, 80, 123, 443, 5986)            # voor elk proces toegelaten
+    PerProcess = @{ 'Teams.exe' = @(3478, 3479, 3480, 3481) }  # enkel voor dit proces
+}
+```
+
+Procesnamen zijn niet hoofdlettergevoelig. Een niet-toegelaten **uitgaande** verbinding kan
+command-and-control zijn; een niet-toegelaten **luisterende** poort kan een achterdeur zijn
+die iemand zelf opende, en weegt daarom zwaarder. Vul de lijst aan zodra iets legitiems een
+melding geeft, in plaats van de regel uit te schakelen.
+
 ## Bewijs verzegelen en controleren
 `Invoke-SpoorCollection` maakt na het verzamelen automatisch een rapport en verzegelt daarna
 de run. Met `-NoPackage` gebeurt dat niet; het kan later nog met de hand:
@@ -328,3 +369,4 @@ Deel 5 – bewijspakket + eenvoudig rapport: klaar (branch deel-5).
 Deel 6 – Autostarts, Accounts, baseline: klaar (branch deel-6).
 Deel 7 – regelsysteem, allowlist, R1, R2: klaar (branch deel-7).
 Deel 8 – Events, logging, R3: klaar (branch deel-8).
+Deel 9 – parallel, C5, R4: klaar (branch deel-9).
