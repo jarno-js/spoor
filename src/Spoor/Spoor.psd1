@@ -16,6 +16,7 @@
         'Enable-SpoorLogging',
         'Get-SpoorConfig',
         'Get-SpoorLoggingStatus',
+        'Get-SpoorVirusTotalReport',
         'Install-SpoorTool',
         'Invoke-SpoorAnalysis',
         'Invoke-SpoorCollection',

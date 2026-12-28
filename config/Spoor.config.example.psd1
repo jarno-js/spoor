@@ -40,6 +40,15 @@
     Analysis       = @{
         CriticalMinRules = 2  # Zoveel VERSCHILLENDE regels over hetzelfde onderwerp = Kritiek
         WarningMinWeight = 1  # Vanaf deze score is een bevinding een Waarschuwing, daaronder Info
+
+        # Optioneel: hoe een VirusTotal-resultaat (deel 10) meetelt. Een bestand dat ook door
+        # VirusTotal als kwaadaardig herkend wordt, telt als een EXTRA, onafhankelijke regel
+        # (RuleId 'VT'): samen met bv. R1 over hetzelfde bestand wordt dat dus Kritiek.
+        VirusTotal = @{
+            MaliciousThreshold = 3  # Vanaf zoveel antivirusprogramma's: MaliciousWeight
+            MaliciousWeight    = 5  # Gewicht bij minstens MaliciousThreshold "kwaadaardig"
+            LowDetectionWeight = 2  # Gewicht bij 1-2 "kwaadaardig" of minstens 1 "verdacht"
+        }
     }
 
     # Optioneel: uitgevers waarvan een GELDIG ondertekend programma ook in een gebruikersmap (AppData) geen
@@ -137,9 +146,18 @@
         Name = 'spoor-admin'  # 'spoor-admin' is ook de standaardwaarde als dit alles ontbreekt
     }
 
-    # Instellingen voor de (optionele) VirusTotal-verrijking van gevonden bestanden/hashes.
+    # Instellingen voor de (optionele) VirusTotal-controle van verdachte bestanden (deel 10).
+    # De API-SLEUTEL ZELF staat hier bewust NOOIT in: enkel de NAAM van de omgevingsvariabele
+    # waarin ze staat (ApiKeyEnvVar). Dit bestand kan in Git belanden of gedeeld worden; de
+    # sleutel zelf nooit. Spoor leest de sleutel enkel uit die omgevingsvariabele en logt ze
+    # nooit (ook niet in een foutmelding of met -Verbose).
     VirusTotal     = @{
-        ApiKeyEnvVar      = 'SPOOR_VT_APIKEY'  # Naam van de omgevingsvariabele die de API-sleutel bevat (nooit de sleutel zelf in deze config!)
-        RequestsPerMinute = 4                  # Snelheidslimiet om de gratis VirusTotal-API niet te overschrijden
+        Enabled           = $true                # Op $false: geen enkele VirusTotal-aanvraag, de rest van de analyse werkt gewoon door
+        ApiKeyEnvVar      = 'SPOOR_VT_APIKEY'     # Naam van de omgevingsvariabele met de API-sleutel
+        RequestsPerMinute = 4                     # Snelheidslimiet (glijdend venster) om de gratis API niet te overschrijden
+        DailyLimit        = 500                   # Hoogstens zoveel aanvragen per dag (teller in <Output.Path>\Cache)
+        CacheDays         = 7                     # Zolang blijft een GEVONDEN resultaat geldig in de cache
+        NotFoundCacheDays = 1                     # Zolang blijft een ONBEKEND resultaat geldig (korter: kan snel veranderen)
+        TimeoutSeconds    = 20                    # Hoogstens zolang wachten op een antwoord van VirusTotal
     }
 }

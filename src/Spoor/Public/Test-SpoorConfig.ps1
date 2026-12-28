@@ -298,11 +298,70 @@
             $fouten.Add("Analysis moet een hashtable zijn (@{ ... }).")
         } else {
             foreach ($sleutel in $Config.Analysis.Keys) {
+                if ($sleutel -eq 'VirusTotal') {
+                    # Apart behandeld hieronder: dit is een hashtable, geen geheel getal
+                    continue
+                }
                 $waarde = $Config.Analysis[$sleutel]
                 if ($sleutel -notin @('CriticalMinRules', 'WarningMinWeight')) {
-                    $fouten.Add("Analysis kent de sleutel '$sleutel' niet. Beschikbaar: CriticalMinRules, WarningMinWeight.")
+                    $fouten.Add("Analysis kent de sleutel '$sleutel' niet. Beschikbaar: CriticalMinRules, WarningMinWeight, VirusTotal.")
                 } elseif ($waarde -isnot [int] -or $waarde -lt 1 -or $waarde -gt 100) {
                     $fouten.Add("Analysis.$sleutel ($waarde) moet een geheel getal zijn tussen 1 en 100.")
+                }
+            }
+
+            # Analysis.VirusTotal (optioneel, deel 10): hoe een VirusTotal-resultaat meeweegt
+            if ($Config.Analysis.Contains('VirusTotal') -and $null -ne $Config.Analysis.VirusTotal) {
+                $vtAnalyse = $Config.Analysis.VirusTotal
+                if ($vtAnalyse -isnot [hashtable]) {
+                    $fouten.Add("Analysis.VirusTotal moet een hashtable zijn (@{ ... }).")
+                } else {
+                    foreach ($sleutel in $vtAnalyse.Keys) {
+                        $waarde = $vtAnalyse[$sleutel]
+                        if ($sleutel -notin @('MaliciousThreshold', 'MaliciousWeight', 'LowDetectionWeight')) {
+                            $fouten.Add("Analysis.VirusTotal kent de sleutel '$sleutel' niet. Beschikbaar: MaliciousThreshold, MaliciousWeight, LowDetectionWeight.")
+                        } elseif ($waarde -isnot [int] -or $waarde -lt 0 -or $waarde -gt 100) {
+                            $fouten.Add("Analysis.VirusTotal.$sleutel ($waarde) moet een geheel getal zijn tussen 0 en 100.")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    # VirusTotal (optioneel, deel 10): de API-sleutel ZELF staat hier nooit in, enkel de naam
+    # van de omgevingsvariabele (ApiKeyEnvVar) waarin ze staat.
+    if ($Config.Contains('VirusTotal') -and $null -ne $Config.VirusTotal) {
+        $vt = $Config.VirusTotal
+        if ($vt -isnot [hashtable]) {
+            $fouten.Add("VirusTotal moet een hashtable zijn (@{ ... }).")
+        } else {
+            if ($vt.Contains('Enabled') -and $vt.Enabled -isnot [bool]) {
+                $fouten.Add("VirusTotal.Enabled moet `$true of `$false zijn.")
+            }
+            if ($vt.Contains('ApiKeyEnvVar') -and [string]::IsNullOrWhiteSpace("$($vt.ApiKeyEnvVar)")) {
+                $fouten.Add("VirusTotal.ApiKeyEnvVar mag niet leeg zijn.")
+            }
+            foreach ($sleutel in @('RequestsPerMinute', 'DailyLimit')) {
+                if ($vt.Contains($sleutel)) {
+                    $waarde = $vt[$sleutel]
+                    if ($waarde -isnot [int] -or $waarde -lt 1 -or $waarde -gt 100000) {
+                        $fouten.Add("VirusTotal.$sleutel ($waarde) moet een geheel getal zijn tussen 1 en 100000.")
+                    }
+                }
+            }
+            foreach ($sleutel in @('CacheDays', 'NotFoundCacheDays')) {
+                if ($vt.Contains($sleutel)) {
+                    $waarde = $vt[$sleutel]
+                    if ($waarde -isnot [int] -or $waarde -lt 0 -or $waarde -gt 365) {
+                        $fouten.Add("VirusTotal.$sleutel ($waarde) moet een geheel getal zijn tussen 0 en 365.")
+                    }
+                }
+            }
+            if ($vt.Contains('TimeoutSeconds')) {
+                $waarde = $vt.TimeoutSeconds
+                if ($waarde -isnot [int] -or $waarde -lt 1 -or $waarde -gt 600) {
+                    $fouten.Add("VirusTotal.TimeoutSeconds ($waarde) moet een geheel getal zijn tussen 1 en 600.")
                 }
             }
         }
