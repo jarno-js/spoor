@@ -197,6 +197,19 @@ Describe 'Baseline' {
             Should -Invoke -ModuleName Spoor -CommandName Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -match 'anders verzameld \(baseline: A, nu: B\)' }
         }
 
+        It 'blijft Autoruns-runs onderling vergelijken, ook als de aanvulling (Builtin) toevallig wel of niet meetelt (Fix 5)' {
+            # 'Builtin' is bij Autostarts enkel een AANVULLING op Autoruns (de HKCU-hive van
+            # andere aangemelde gebruikers, die Autoruns via remoting mist); of die aanvulling
+            # effectief items oplevert hangt toevallig af van wie er op dat moment aangemeld
+            # was, en mag dus geen 'anders verzameld' veroorzaken zolang 'Autoruns' in beide
+            # aanwezig is.
+            Set-SpoorBaseline -RunPath (New-Run -Items @(New-Item2 'a' -Bron 'Autoruns')) -Confirm:$false | Out-Null
+            $verschillen = @(Compare-SpoorBaseline -RunPath (New-Run -Items @((New-Item2 'a' -Bron 'Autoruns'), (New-Item2 'b' -Bron 'Builtin'))))
+            Should -Invoke -ModuleName Spoor -CommandName Write-Warning -Times 0 -ParameterFilter { $Message -match 'anders verzameld' }
+            $verschillen.ChangeType | Should -Be 'Nieuw'
+            $verschillen.Key | Should -Be 'b'
+        }
+
         It 'geeft een fout voor een pc die niet in de run zit' {
             { Compare-SpoorBaseline -RunPath $script:Toen -ComputerName 'PC-99' } | Should -Throw -ExpectedMessage '*PC-99*'
         }

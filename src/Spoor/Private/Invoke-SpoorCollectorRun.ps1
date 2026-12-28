@@ -97,6 +97,11 @@
     $melding = ''
     $data = [System.Collections.Generic.List[object]]::new()
     $fouten = [System.Collections.Generic.List[string]]::new()
+    # Generiek, collector-onafhankelijk: een collector mag een item met PSTypeName
+    # 'Spoor.CollectorMetadata' uitvoeren om iets over de verzameling zelf te melden (bv.
+    # Autostarts' AanvullingCount, zie Fix 5). Zo'n item komt hier terecht in plaats van in
+    # Data, en de kern blijft de betekenis van de velden erin niet kennen.
+    $metadata = [ordered]@{}
     $gestart = [datetime]::UtcNow
     # Een stopwatch voor de duur: die blijft juist als Windows ondertussen de klok bijstelt
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -145,7 +150,15 @@
             param($Item)
             if ($Item -is [System.Management.Automation.ErrorRecord]) {
                 $fouten.Add($Item.Exception.Message)
-            } elseif ($null -ne $Item) {
+            } elseif ($null -eq $Item) {
+                return
+            } elseif ($Item.PSObject.TypeNames -like '*Spoor.CollectorMetadata') {
+                foreach ($eigenschap in $Item.PSObject.Properties) {
+                    $metadata[$eigenschap.Name] = $eigenschap.Value
+                }
+            } else {
+                # Remoting plakt deze eigenschappen aan elk object. Het zijn geen sporen van
+                # de doel-pc, dus horen ze niet in het bewijs.
                 foreach ($eigenschap in @('PSComputerName', 'RunspaceId', 'PSShowComputerName')) {
                     $Item.PSObject.Properties.Remove($eigenschap)
                 }
@@ -249,5 +262,8 @@
         ToolsUsed     = @($tools | Select-Object -Property Name, Sha256, Version)
         # Altijd een array, ook bij één object: dan heeft de JSON steeds dezelfde vorm
         Data          = $data.ToArray()
+        # Collector-specifieke meldingen over de verzameling zelf, bv. AanvullingCount bij
+        # Autostarts (Fix 5). Leeg bij een collector die er geen uitvoert.
+        Metadata      = $metadata
     }
 }

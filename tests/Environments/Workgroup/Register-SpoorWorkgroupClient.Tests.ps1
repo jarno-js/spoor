@@ -45,8 +45,11 @@ Describe 'Register-SpoorWorkgroupClient' {
         # overflow"; daarom VOOR het mocken al een CommandInfo van de echte cmdlet vastleggen.
         $script:EchteTestPath = Get-Command -Name Test-Path -CommandType Cmdlet
         Mock -ModuleName Spoor -CommandName Test-Path -MockWith {
-            if ($PathType) {
-                & $script:EchteTestPath -LiteralPath $LiteralPath -PathType $PathType
+            # Get-Variable in plaats van rechtstreeks $PathType lezen: anders onder
+            # Set-StrictMode een fout als die parameter niet meegegeven is.
+            $pathTypeWaarde = Get-Variable -Name PathType -ErrorAction SilentlyContinue -ValueOnly
+            if ($pathTypeWaarde) {
+                & $script:EchteTestPath -LiteralPath $LiteralPath -PathType $pathTypeWaarde
             } else {
                 & $script:EchteTestPath -LiteralPath $LiteralPath
             }

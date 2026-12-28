@@ -340,66 +340,124 @@ function Get-TaskItem {
     }
 }
 
-function Get-RunKeyItem {
-    $run = 'Microsoft\Windows\CurrentVersion'
-    $plaatsen = @(
-        "HKLM\SOFTWARE\$run\Run", "HKLM\SOFTWARE\$run\RunOnce"
-        "HKLM\SOFTWARE\Wow6432Node\$run\Run", "HKLM\SOFTWARE\Wow6432Node\$run\RunOnce"
-    )
-    # Elke aangemelde gebruiker heeft zijn register geladen onder HKEY_USERS\<SID>. Wie niet
-    # aangemeld is, ontbreekt: zijn register laden zou een wijziging op de doel-pc zijn.
-    # -ErrorAction Continue: een geweigerde gebruiker geeft een fout, maar de rest gaat door.
-    foreach ($hive in (Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Continue)) {
-        if ($hive.PSChildName -notlike '*_Classes') {
-            $plaatsen += "HKU\$($hive.PSChildName)\Software\$run\Run", "HKU\$($hive.PSChildName)\Software\$run\RunOnce"
-        }
-    }
+function Get-RegistryValueItem {
+    param([string]$Plaats)
 
-    foreach ($plaats in $plaatsen) {
-        $pad = 'Registry::' + ($plaats -replace '^HKLM\\', 'HKEY_LOCAL_MACHINE\' -replace '^HKU\\', 'HKEY_USERS\')
-        if (-not (Test-Path -LiteralPath $pad)) {
+    $pad = 'Registry::' + ($Plaats -replace '^HKLM\\', 'HKEY_LOCAL_MACHINE\' -replace '^HKU\\', 'HKEY_USERS\')
+    if (-not (Test-Path -LiteralPath $pad)) {
+        return
+    }
+    $sleutel = Get-Item -LiteralPath $pad -ErrorAction Stop
+    foreach ($naam in $sleutel.GetValueNames()) {
+        # Niet laten uitvouwen: in het bewijs hoort wat er letterlijk staat (%APPDATA%\x.exe)
+        $waarde = "$($sleutel.GetValue($naam, '', 'DoNotExpandEnvironmentNames'))"
+        New-BuiltinItem -Category 'Logon' -Location $Plaats -Entry $naam -Enabled $true -LaunchString $waarde
+    }
+}
+
+function Get-HklmRunKeyItem {
+    $run = 'Microsoft\Windows\CurrentVersion'
+    foreach ($plaats in @("HKLM\SOFTWARE\$run\Run", "HKLM\SOFTWARE\$run\RunOnce", "HKLM\SOFTWARE\Wow6432Node\$run\Run", "HKLM\SOFTWARE\Wow6432Node\$run\RunOnce")) {
+        Get-RegistryValueItem -Plaats $plaats
+    }
+}
+
+function Get-UserRunKeyItem {
+    <#
+    .SYNOPSIS
+        Leest Run/RunOnce van elke GELADEN gebruikershive onder HKEY_USERS (niet _Classes).
+
+    .DESCRIPTION
+        Gedeeld tussen Mode Builtin en de aanvulling op Mode Autoruns/Auto (zie C2, Fix 5):
+        Autoruns draait via remoting als het Spoor-account (een netwerk-aanmelding) en ziet de
+        HKCU-hive van andere, ECHT aangemelde gebruikers daardoor niet betrouwbaar.
+
+        Elke aangemelde gebruiker heeft zijn register geladen onder HKEY_USERS\<SID>. Wie niet
+        aangemeld is, ontbreekt: zijn register laden zou een wijziging op de doel-pc zijn.
+        -ErrorAction Continue: een geweigerde gebruiker geeft een fout, maar de rest gaat door.
+    #>
+    $run = 'Microsoft\Windows\CurrentVersion'
+    foreach ($hive in (Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Continue)) {
+        if ($hive.PSChildName -like '*_Classes') {
             continue
         }
-        $sleutel = Get-Item -LiteralPath $pad -ErrorAction Stop
-        foreach ($naam in $sleutel.GetValueNames()) {
-            # Niet laten uitvouwen: in het bewijs hoort wat er letterlijk staat (%APPDATA%\x.exe)
-            $waarde = "$($sleutel.GetValue($naam, '', 'DoNotExpandEnvironmentNames'))"
-            New-BuiltinItem -Category 'Logon' -Location $plaats -Entry $naam -Enabled $true -LaunchString $waarde
+        foreach ($plaats in @("HKU\$($hive.PSChildName)\Software\$run\Run", "HKU\$($hive.PSChildName)\Software\$run\RunOnce")) {
+            Get-RegistryValueItem -Plaats $plaats
         }
     }
 }
 
-function Get-StartupFolderItem {
-    $mappen = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup")
-    foreach ($gebruiker in (Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction Continue)) {
-        $mappen += "$($gebruiker.FullName)\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
-    }
+function Get-RunKeyItem {
+    Get-HklmRunKeyItem
+    Get-UserRunKeyItem
+}
 
-    $shell = $null
-    foreach ($map in $mappen) {
-        if (-not (Test-Path -LiteralPath $map -ErrorAction SilentlyContinue)) {
+function Get-StartupFolderFilesAt {
+    param([string]$Map)
+
+    if (-not (Test-Path -LiteralPath $Map -ErrorAction SilentlyContinue)) {
+        return
+    }
+    foreach ($bestand in (Get-ChildItem -LiteralPath $Map -File -Force -ErrorAction Continue)) {
+        if ($bestand.Name -eq 'desktop.ini') {
             continue
         }
-        foreach ($bestand in (Get-ChildItem -LiteralPath $map -File -Force -ErrorAction Continue)) {
-            if ($bestand.Name -eq 'desktop.ini') {
-                continue
+        $opdracht = $bestand.FullName
+        $doel = $bestand.FullName
+        if ($bestand.Extension -eq '.lnk') {
+            # CreateShortcut opent een bestaande snelkoppeling; zonder Save() wijzigt er niets
+            if ($null -eq $script:StartupShell) {
+                $script:StartupShell = New-Object -ComObject WScript.Shell
             }
-            $opdracht = $bestand.FullName
-            $doel = $bestand.FullName
-            if ($bestand.Extension -eq '.lnk') {
-                # CreateShortcut opent een bestaande snelkoppeling; zonder Save() wijzigt er niets
-                if ($null -eq $shell) {
-                    $shell = New-Object -ComObject WScript.Shell
-                }
-                $snelkoppeling = $shell.CreateShortcut($bestand.FullName)
-                if ($snelkoppeling.TargetPath) {
-                    $doel = $snelkoppeling.TargetPath
-                    $opdracht = ('"{0}" {1}' -f $doel, $snelkoppeling.Arguments).Trim()
-                }
+            $snelkoppeling = $script:StartupShell.CreateShortcut($bestand.FullName)
+            if ($snelkoppeling.TargetPath) {
+                $doel = $snelkoppeling.TargetPath
+                $opdracht = ('"{0}" {1}' -f $doel, $snelkoppeling.Arguments).Trim()
             }
-            New-BuiltinItem -Category 'Logon' -Location $map -Entry $bestand.Name -Enabled $true -LaunchString $opdracht -ImagePath $doel
         }
+        New-BuiltinItem -Category 'Logon' -Location $Map -Entry $bestand.Name -Enabled $true -LaunchString $opdracht -ImagePath $doel
     }
+}
+
+function Get-UserStartupFolderItem {
+    <#
+    .SYNOPSIS
+        Leest de Startup-map van elke gebruiker in C:\Users.
+
+    .DESCRIPTION
+        Gedeeld tussen Mode Builtin en de aanvulling op Mode Autoruns/Auto (zie C2, Fix 5): zie
+        Get-UserRunKeyItem voor waarom.
+    #>
+    foreach ($gebruiker in (Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction Continue)) {
+        Get-StartupFolderFilesAt -Map "$($gebruiker.FullName)\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
+    }
+}
+
+function Get-StartupFolderItem {
+    Get-StartupFolderFilesAt -Map "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
+    Get-UserStartupFolderItem
+}
+
+function Get-SpoorAutostartSupplement {
+    <#
+    .SYNOPSIS
+        Vult Autoruns aan met de Run/RunOnce-sleutels en Startup-map van elke aangemelde gebruiker.
+
+    .DESCRIPTION
+        Autoruns draait via remoting als het Spoor-account spoor-admin (een netwerk-aanmelding)
+        en ziet de HKCU-hive van andere, ECHT aangemelde gebruikers daardoor niet betrouwbaar:
+        op een pc waar bv. 'jarno' lokaal aangemeld was en een eigen Run-sleutel had, stond die
+        niet in het resultaat van Autoruns (met -a * als spoor-admin), enkel die van spoor-admin
+        zelf. Daarom wordt hier, OOK in Mode Autoruns, ALTIJD aangevuld met de ingebouwde methode
+        voor net deze twee gebruikersgebonden bronnen. Niet de rest: Autoruns kent tientallen
+        plaatsen die de ingebouwde methode niet kent, en machine-brede bronnen zoals diensten en
+        HKLM ziet Autoruns wel betrouwbaar, ongeacht wie er aangemeld is.
+
+        De aanroeper (hieronder) voegt deze items samen met die van Autoruns, ontdubbeld op Key:
+        een gebruiker die Autoruns al correct zag (bv. spoor-admin zelf), telt maar één keer mee.
+    #>
+    Get-UserRunKeyItem
+    Get-UserStartupFolderItem
 }
 
 # ------------------------------------------------------------------ Uitvoeren
@@ -426,7 +484,23 @@ if ($modus -ne 'Builtin' -and $programma) {
 }
 
 if ($null -ne $items) {
+    # Aanvullen met de gebruikersgebonden bronnen die Autoruns via remoting mist (zie Fix 5),
+    # ontdubbeld op Key: een item dat Autoruns al correct zag, telt niet nog eens mee.
+    $bekendeSleutels = [System.Collections.Generic.HashSet[string]]::new([string[]]@($items.Key))
+    $aantalAangevuld = 0
+    foreach ($aanvullingsItem in (Get-SpoorAutostartSupplement)) {
+        if ($bekendeSleutels.Add($aanvullingsItem.Key)) {
+            $items += $aanvullingsItem
+            $aantalAangevuld++
+        }
+    }
+
     $items
+    if ($aantalAangevuld -gt 0) {
+        # Generiek mechanisme (Invoke-SpoorCollectorRun): een item met dit PSTypeName komt niet
+        # in Data terecht, maar wordt samengevoegd in de envelop onder Metadata.
+        [PSCustomObject]@{ PSTypeName = 'Spoor.CollectorMetadata'; AanvullingCount = $aantalAangevuld }
+    }
 } else {
     foreach ($bron in @('Get-ServiceItem', 'Get-TaskItem', 'Get-RunKeyItem', 'Get-StartupFolderItem')) {
         try {

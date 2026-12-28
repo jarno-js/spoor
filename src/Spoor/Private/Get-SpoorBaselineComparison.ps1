@@ -103,8 +103,19 @@
             $nu = $enveloppen['deze run']
 
             if ($collector.BaselineSourceProperty) {
-                $bronToen = @($toen | ForEach-Object { $_.($collector.BaselineSourceProperty) } | Sort-Object -Unique) -join ', '
-                $bronNu = @($nu | ForEach-Object { $_.($collector.BaselineSourceProperty) } | Sort-Object -Unique) -join ', '
+                # 'Builtin' kan hier ook aanwezig zijn als AANVULLING op 'Autoruns' (Autostarts,
+                # Fix 5: Autoruns mist via remoting de HKCU-hive van andere aangemelde
+                # gebruikers, dus die worden aangevuld met de ingebouwde methode). Of die
+                # aanvulling effectief items opleverde, hangt toevallig af van wie er op dat
+                # moment aangemeld was, en mag dus NIET bepalen of twee Autoruns-runs
+                # vergelijkbaar zijn: zodra 'Autoruns' aanwezig is, telt enkel dat mee.
+                $naarVergelijkbareBron = {
+                    param($Items)
+                    $gevonden = @($Items | ForEach-Object { $_.($collector.BaselineSourceProperty) } | Sort-Object -Unique)
+                    if ('Autoruns' -in $gevonden) { 'Autoruns' } else { $gevonden -join ', ' }
+                }
+                $bronToen = & $naarVergelijkbareBron $toen
+                $bronNu = & $naarVergelijkbareBron $nu
                 if ($bronToen -ne $bronNu) {
                     throw "anders verzameld (baseline: $bronToen, nu: $bronNu)"
                 }

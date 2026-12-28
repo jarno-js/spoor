@@ -24,6 +24,30 @@ exit $ExitCode
 
 Describe 'Collector C2 - Autoruns' {
     BeforeAll {
+        # De aanvulling (Fix 5) mag deze bestaande, volledig gecontroleerde tests niet laten
+        # afhangen van wie er op DEZE (test-)pc toevallig aangemeld is of een Startup-map heeft;
+        # 'niemand gevonden' houdt het resultaat gelijk aan vroeger. Het samenvoegen zelf en de
+        # Metadata-telling staan apart getest in 'Collector C2 - aanvulling op Autoruns (Fix 5)'.
+        # Standaardmock (zonder filter): deze tests roepen Get-ChildItem ook rechtstreeks aan
+        # (bv. om het csv-bestand te controleren); zonder vangnet gooit Pester 6 daar een fout.
+        # $PSBoundParameters staat in de mock-scriptblock LEEG (Pester zet enkel de gewone
+        # variabelen); daarom hieronder met de hand samengesteld. Get-Variable in plaats van
+        # rechtstreeks $Filter/$Directory/... lezen: anders onder Set-StrictMode een fout als
+        # die parameter niet meegegeven is (ook gezien in een volledige testrun, waar Strict-
+        # Mode van een andere test bleef hangen).
+        $echteGetChildItem = Get-Command -Name Get-ChildItem -CommandType Cmdlet
+        Mock -CommandName Get-ChildItem -MockWith {
+            $splat = @{ LiteralPath = $LiteralPath }
+            $filterWaarde = Get-Variable -Name Filter -ErrorAction SilentlyContinue -ValueOnly
+            if ($filterWaarde) { $splat.Filter = $filterWaarde }
+            if ((Get-Variable -Name Directory -ErrorAction SilentlyContinue -ValueOnly)) { $splat.Directory = $true }
+            if ((Get-Variable -Name File -ErrorAction SilentlyContinue -ValueOnly)) { $splat.File = $true }
+            if ((Get-Variable -Name Force -ErrorAction SilentlyContinue -ValueOnly)) { $splat.Force = $true }
+            & $echteGetChildItem @splat
+        }
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -eq 'Registry::HKEY_USERS' } -MockWith { }
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -like '*\Users' } -MockWith { }
+
         $script:Tool = New-NepAutoruns -Bron $script:Csv
         $script:Items = Invoke-Autoruns -Programma $script:Tool
     }
@@ -103,6 +127,101 @@ Describe 'Collector C2 - Autoruns' {
     }
 }
 
+Describe 'Collector C2 - aanvulling op Autoruns (Fix 5)' {
+    # Autoruns draait via remoting als spoor-admin (een netwerk-aanmelding) en ziet de HKCU-hive
+    # van andere, ECHT aangemelde gebruikers niet betrouwbaar. Daarom vult Spoor, OOK in Mode
+    # Autoruns, altijd aan met de ingebouwde methode voor Run/RunOnce en de Startup-map van elke
+    # geladen gebruikershive/elke gebruiker in C:\Users (zie Get-SpoorAutostartSupplement).
+    BeforeEach {
+        $script:Tool = New-NepAutoruns -Bron $script:Csv
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -like '*\Users' } -MockWith { }
+        # Standaardmock (zonder filter): Get-AutorunsItem roept Test-Path ook aan voor de
+        # EULA-registersleutel (HKCU:\Software\Sysinternals); zonder vangnet gooit Pester 6 daar
+        # een fout.
+        $echteTestPath = Get-Command -Name Test-Path -CommandType Cmdlet
+        Mock -CommandName Test-Path -MockWith { & $echteTestPath -LiteralPath $LiteralPath }
+    }
+
+    It 'vult aan met het Run-item van een gebruiker die Autoruns miste, met Source Builtin' {
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -eq 'Registry::HKEY_USERS' } -MockWith {
+            [PSCustomObject]@{ PSChildName = 'S-1-5-21-1' }
+        }
+        Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like 'Registry::*Run' } -MockWith { $true }
+        Mock -CommandName Get-Item -ParameterFilter { "$LiteralPath" -like 'Registry::*\Run' } -MockWith {
+            $sleutel = [PSCustomObject]@{}
+            $sleutel | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { 'SpoorDemo' }
+            $sleutel | Add-Member -MemberType ScriptMethod -Name GetValue -Value { 'C:\Apps\demo.exe' }
+            $sleutel
+        }
+
+        $items = Invoke-Autoruns -Programma $script:Tool
+        $nieuw = $items | Where-Object Entry -EQ 'SpoorDemo'
+        $nieuw.Source | Should -Be 'Builtin'
+        $nieuw.Category | Should -Be 'Logon'
+        $nieuw.Location | Should -Be 'HKU\S-1-5-21-1\Software\Microsoft\Windows\CurrentVersion\Run'
+
+        # De Autoruns-items zelf blijven gewoon aanwezig: dit is een aanvulling, geen vervanging
+        ($items | Where-Object Entry -EQ 'Geluid').Source | Should -Be 'Autoruns'
+        @($items | Where-Object { -not ($_.PSObject.TypeNames -like '*Spoor.CollectorMetadata') }).Count | Should -Be 7
+    }
+
+    It 'ontdubbelt op Key: een gebruiker die Autoruns al correct zag, telt niet nog eens mee' {
+        # VanGebruiker (HKU\S-1-5-18\...\Run) zit al in de Autoruns-CSV (zie het testdata-bestand)
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -eq 'Registry::HKEY_USERS' } -MockWith {
+            [PSCustomObject]@{ PSChildName = 'S-1-5-18' }
+        }
+        Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like 'Registry::*Run' } -MockWith { $true }
+        Mock -CommandName Get-Item -ParameterFilter { "$LiteralPath" -like 'Registry::*\Run' } -MockWith {
+            $sleutel = [PSCustomObject]@{}
+            $sleutel | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { 'VanGebruiker' }
+            $sleutel | Add-Member -MemberType ScriptMethod -Name GetValue -Value { 'C:\Windows\System32\notepad.exe' }
+            $sleutel
+        }
+
+        $items = Invoke-Autoruns -Programma $script:Tool
+        @($items | Where-Object Entry -EQ 'VanGebruiker').Count | Should -Be 1
+        ($items | Where-Object Entry -EQ 'VanGebruiker').Source | Should -Be 'Autoruns'
+        $items.Count | Should -Be 6
+    }
+
+    It 'meldt hoeveel items uit de aanvulling kwamen, als apart item (Spoor.CollectorMetadata)' {
+        # Het generieke samenvoegen van zo'n item in de envelop (Metadata) staat al apart getest
+        # in Invoke-SpoorCollectorRun.Tests.ps1; hier enkel dat de collector het juiste item
+        # uitvoert.
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -eq 'Registry::HKEY_USERS' } -MockWith {
+            [PSCustomObject]@{ PSChildName = 'S-1-5-21-1' }
+        }
+        Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like 'Registry::*Run' } -MockWith { $true }
+        Mock -CommandName Get-Item -ParameterFilter { "$LiteralPath" -like 'Registry::*\Run' } -MockWith {
+            $sleutel = [PSCustomObject]@{}
+            $sleutel | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { 'SpoorDemo' }
+            $sleutel | Add-Member -MemberType ScriptMethod -Name GetValue -Value { 'C:\Apps\demo.exe' }
+            $sleutel
+        }
+
+        $items = Invoke-Autoruns -Programma $script:Tool
+        $metadata = $items | Where-Object { $_.PSObject.TypeNames -like '*Spoor.CollectorMetadata' }
+        $metadata.AanvullingCount | Should -Be 1
+    }
+
+    It 'vult ook de Startup-map van een gebruiker aan die Autoruns miste' {
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -eq 'Registry::HKEY_USERS' } -MockWith { }
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -like '*\Users' } -MockWith {
+            [PSCustomObject]@{ FullName = 'C:\Users\jarno' }
+        }
+        Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like '*Startup' } -MockWith { $true }
+        Mock -CommandName Get-ChildItem -ParameterFilter { "$LiteralPath" -like '*Startup' } -MockWith {
+            [PSCustomObject]@{ Name = 'demo.exe'; FullName = 'C:\Users\jarno\...\Startup\demo.exe'; Extension = '.exe' }
+        }
+
+        $items = Invoke-Autoruns -Programma $script:Tool
+        $nieuw = $items | Where-Object Entry -EQ 'demo.exe'
+        $nieuw.Source | Should -Be 'Builtin'
+        $nieuw.Category | Should -Be 'Logon'
+        $nieuw.ImagePath | Should -Be 'C:\Users\jarno\...\Startup\demo.exe'
+    }
+}
+
 Describe 'Collector C2 - ingebouwd' {
     AfterAll {
         Remove-Variable -Name SpoorTestApp -Scope Global -ErrorAction SilentlyContinue
@@ -148,7 +267,7 @@ Describe 'Collector C2 - ingebouwd' {
         # module-gekwalificeerd) vanuit de mock aanroepen geeft "call depth overflow"; daarom
         # VOOR het mocken al een CommandInfo van de echte cmdlet vastleggen.
         $echteGetItem = Get-Command -Name Get-Item -CommandType Cmdlet
-        Mock -CommandName Get-Item -MockWith { & $echteGetItem -LiteralPath $LiteralPath -Force:$Force }
+        Mock -CommandName Get-Item -MockWith { & $echteGetItem -LiteralPath $LiteralPath -Force:([bool](Get-Variable -Name Force -ErrorAction SilentlyContinue -ValueOnly)) }
         Mock -CommandName Get-Item -ParameterFilter { "$LiteralPath" -like 'Registry::*' } -MockWith {
             $sleutel = [PSCustomObject]@{}
             $sleutel | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { 'Kladblok' }

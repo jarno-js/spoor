@@ -25,7 +25,8 @@ AfterAll {
 Describe 'Invoke-SpoorCollectorRun' {
     It 'geeft lokaal een volledige envelop terug en geeft de opties door' {
         $envelop = Invoke-Run @{ Collector = (New-NepCollector '[PSCustomObject]@{ Waarde = $Options.A }; [PSCustomObject]@{ Waarde = 2 }'); Options = @{ A = 42 }; Local = $true }
-        $envelop.PSObject.Properties.Name -join ',' | Should -Be 'CollectorId,CollectorName,ComputerName,StartedAt,EndedAt,DurationMs,Status,Message,ItemCount,ToolsUsed,Data'
+        $envelop.PSObject.Properties.Name -join ',' | Should -Be 'CollectorId,CollectorName,ComputerName,StartedAt,EndedAt,DurationMs,Status,Message,ItemCount,ToolsUsed,Data,Metadata'
+        $envelop.Metadata.Count | Should -Be 0
         $envelop.Status | Should -Be 'OK'
         $envelop.ComputerName | Should -Be 'PC-01'
         $envelop.ItemCount | Should -Be 2
@@ -36,6 +37,13 @@ Describe 'Invoke-SpoorCollectorRun' {
     It 'houdt Data een lijst bij 0 en bij 1 object, zodat de JSON altijd dezelfde vorm heeft' {
         (Invoke-Run @{ Collector = (New-NepCollector '[PSCustomObject]@{ A = 1 }'); Local = $true } | ConvertTo-Json -Depth 8 -Compress) | Should -Match '"Data":\[\{"A":1\}\]'
         (Invoke-Run @{ Collector = (New-NepCollector ''); Local = $true } | ConvertTo-Json -Depth 8 -Compress) | Should -Match '"Data":\[\]'
+    }
+
+    It 'haalt een item met PSTypeName Spoor.CollectorMetadata uit Data en voegt het samen in Metadata' {
+        $envelop = Invoke-Run @{ Collector = (New-NepCollector '[PSCustomObject]@{ A = 1 }; [PSCustomObject]@{ PSTypeName = "Spoor.CollectorMetadata"; AanvullingCount = 3 }'); Local = $true }
+        $envelop.ItemCount | Should -Be 1
+        $envelop.Data.A | Should -Be 1
+        $envelop.Metadata.AanvullingCount | Should -Be 3
     }
 
     It 'vangt een crash op, maar bewaart wat al verzameld was' {
