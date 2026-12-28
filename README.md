@@ -106,6 +106,42 @@ Verbindingen lopen altijd via HTTPS met een volledige certificaatcontrole. Spoor
 nooit `-SkipCACheck` of `-SkipCNCheck`: daarmee zou een aanvaller zich als een doel-pc
 kunnen voordoen.
 
+## Logging aanzetten (lokaal beleid)
+
+Standaard staan belangrijke audits (aanmeldingen, procesaanmaak, geplande taken, ...) niet of
+nauwelijks aan op Windows: zonder dat is er bij een incident geen bewijs. `Enable-SpoorLogging`
+zet dat recht, per pc, via **lokaal beleid**: `auditpol.exe`, twee registersleutels
+(`ProcessCreationIncludeCmdLine_Enabled`, Script Block Logging) en de maximale grootte van het
+Security-logboek (`wevtutil`). Dat werkt ook op **Windows Home**, die geen Local Security
+Policy (`secpol.msc`) of Local Group Policy (`gpedit.msc`) heeft: de onderliggende mechanismes
+bestaan daar wel, enkel de MMC-snap-ins ontbreken. Zie de WHY-uitleg in
+[Remote/SpoorWorkgroupLoggingAction.ps1](src/Spoor/Environments/Workgroup/Remote/SpoorWorkgroupLoggingAction.ps1).
+
+```powershell
+# Status bekijken (leest enkel)
+Get-SpoorLoggingStatus
+
+# Aanzetten, met -WhatIf om eerst te zien wat er zou wijzigen (per instelling, per pc)
+Enable-SpoorLogging -WhatIf
+Enable-SpoorLogging
+
+# Terugdraaien naar exact de staat van voor de eerste Enable-SpoorLogging (vraagt bevestiging)
+Disable-SpoorLogging
+```
+
+De oorspronkelijke staat wordt **enkel bij de eerste uitvoering** bewaard (`auditpol /backup` en
+de registerwaarden/loggrootte in `HKLM:\SOFTWARE\Spoor\Logging`), zodat een latere
+`Enable-SpoorLogging` (bv. om een extra instelling aan te zetten) die niet overschrijft met een
+inmiddels al gewijzigde staat. De loggrootte wordt nooit verkleind. `-ComputerName`/`-Local`
+werken zoals bij `Invoke-SpoorCollection`.
+
+**Let op:** `Enable-SpoorLogging -Local` wijzigt de audit-instellingen en de loggrootte van
+**deze pc echt**. Draai dat enkel kort voor een demo, en meteen erna `Disable-SpoorLogging
+-Local` terug. Vergelijk voor en na met `auditpol /get /category:* /r` om te bewijzen dat alles
+exact terug staat zoals het was. Wis **nooit** een echt logboek op een pc waar je niet zeker van
+bent (geen `wevtutil cl`, geen `Clear-EventLog`): regel R3 hieronder test dat enkel met
+testdata, nooit op een echte pc.
+
 ## Sporen verzamelen
 
 ```powershell
@@ -291,3 +327,4 @@ Deel 4 – collector-systeem + C1, C6: klaar (branch deel-4).
 Deel 5 – bewijspakket + eenvoudig rapport: klaar (branch deel-5).
 Deel 6 – Autostarts, Accounts, baseline: klaar (branch deel-6).
 Deel 7 – regelsysteem, allowlist, R1, R2: klaar (branch deel-7).
+Deel 8 – Events, logging, R3: klaar (branch deel-8).
