@@ -140,6 +140,15 @@ Describe 'Collector C2 - ingebouwd' {
         Mock -CommandName Test-Path -ParameterFilter { "$LiteralPath" -like 'Registry::*' } -MockWith {
             $LiteralPath -in @('Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run', 'Registry::HKEY_USERS\S-1-5-21-1\Software\Microsoft\Windows\CurrentVersion\Run')
         }
+        # Standaardmock (zonder filter): Get-Item wordt ook op ECHTE bestanden (app.exe, ...)
+        # aangeroepen in Get-FileDetail. Zonder dit vangnet laat Pester 6 zo'n niet-gefilterde
+        # aanroep niet meer doorvallen naar de echte cmdlet (zoals Pester 5 deed), maar gooit ze
+        # een fout: "No mock ... matched the call". Die fout werd stil opgevangen door
+        # Get-FileDetail, waardoor Get-FileHash nooit aangeroepen werd. Get-Item zelf (ook
+        # module-gekwalificeerd) vanuit de mock aanroepen geeft "call depth overflow"; daarom
+        # VOOR het mocken al een CommandInfo van de echte cmdlet vastleggen.
+        $echteGetItem = Get-Command -Name Get-Item -CommandType Cmdlet
+        Mock -CommandName Get-Item -MockWith { & $echteGetItem -LiteralPath $LiteralPath -Force:$Force }
         Mock -CommandName Get-Item -ParameterFilter { "$LiteralPath" -like 'Registry::*' } -MockWith {
             $sleutel = [PSCustomObject]@{}
             $sleutel | Add-Member -MemberType ScriptMethod -Name GetValueNames -Value { 'Kladblok' }

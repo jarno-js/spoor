@@ -38,6 +38,19 @@ Describe 'Register-SpoorWorkgroupClient' {
         # ook dat er bij een weigering helemaal niets gewijzigd is.
         $global:SpoorTestVolgorde = [System.Collections.Generic.List[string]]::new()
         Mock -ModuleName Spoor -CommandName Test-SpoorAdministrator -MockWith { $true }
+        # Standaardmock (zonder filter): de functie roept Test-Path ook aan op ECHTE paden
+        # (bv. $RegistrationPath, credential.cms). Zonder dit vangnet gooit Pester 6 daar een
+        # fout op in plaats van, zoals Pester 5, door te vallen naar de echte cmdlet.
+        # Test-Path zelf (ook module-gekwalificeerd) vanuit de mock aanroepen geeft "call depth
+        # overflow"; daarom VOOR het mocken al een CommandInfo van de echte cmdlet vastleggen.
+        $script:EchteTestPath = Get-Command -Name Test-Path -CommandType Cmdlet
+        Mock -ModuleName Spoor -CommandName Test-Path -MockWith {
+            if ($PathType) {
+                & $script:EchteTestPath -LiteralPath $LiteralPath -PathType $PathType
+            } else {
+                & $script:EchteTestPath -LiteralPath $LiteralPath
+            }
+        }
         Mock -ModuleName Spoor -CommandName Test-Path -MockWith { $false } -ParameterFilter { "$LiteralPath" -like 'Cert:*' }
         Mock -ModuleName Spoor -CommandName Import-Certificate -MockWith { $global:SpoorTestVolgorde.Add('Certificaat') }
         # Geen enkele verwijdering is echt: certificaatstore en USB-stick worden enkel genoteerd

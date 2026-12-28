@@ -23,6 +23,16 @@ Describe 'Collector C3 - Accounts' {
         Mock -CommandName Get-LocalGroupMember -RemoveParameterType 'SID' -MockWith {
             [PSCustomObject]@{ Name = 'PC-01\jan'; SID = 'S-1-5-21-1-1001'; ObjectClass = 'User'; PrincipalSource = 'Local' }
         }
+        # Standaardmock (zonder filter): de ADSI-terugvalweg in Get-MemberViaAdsi roept
+        # New-Object ook aan voor System.Security.Principal.SecurityIdentifier (ongefilterd
+        # hieronder). Zonder dit vangnet gooit Pester 6 daar een fout op in plaats van, zoals
+        # Pester 5, door te vallen naar de echte cmdlet. New-Object zelf aanroepen vanuit de
+        # mock (ook module-gekwalificeerd, bv. Microsoft.PowerShell.Utility\New-Object) geeft
+        # hier "call depth overflow": de opzoeking van New-Object's dynamische parameters
+        # belandt blijkbaar terug bij de mock. Daarom VOOR het mocken al een CommandInfo van
+        # de echte cmdlet vastleggen en die rechtstreeks aanroepen.
+        $echteNewObject = Get-Command -Name New-Object -CommandType Cmdlet
+        Mock -CommandName New-Object -MockWith { & $echteNewObject -TypeName $TypeName -ArgumentList $ArgumentList }
     }
 
     It 'geeft accounts met groepen, en herkent een admin aan de SID van de groep' {

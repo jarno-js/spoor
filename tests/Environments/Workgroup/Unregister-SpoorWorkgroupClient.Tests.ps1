@@ -25,6 +25,13 @@ Describe 'Unregister-SpoorWorkgroupClient' {
         Mock -ModuleName Spoor -CommandName Test-SpoorAdministrator -MockWith { $true }
         Mock -ModuleName Spoor -CommandName Test-SpoorWorkgroupSecret -MockWith { $true }
         Mock -ModuleName Spoor -CommandName Remove-Secret
+        # Standaardmock (zonder filter): de functie roept Test-Path ook aan op ECHTE paden
+        # (bv. het registratiebestand). Zonder dit vangnet gooit Pester 6 daar een fout op in
+        # plaats van, zoals Pester 5, door te vallen naar de echte cmdlet.
+        # Test-Path zelf (ook module-gekwalificeerd) vanuit de mock aanroepen geeft "call depth
+        # overflow"; daarom VOOR het mocken al een CommandInfo van de echte cmdlet vastleggen.
+        $script:EchteTestPath = Get-Command -Name Test-Path -CommandType Cmdlet
+        Mock -ModuleName Spoor -CommandName Test-Path -MockWith { & $script:EchteTestPath -LiteralPath $LiteralPath }
         Mock -ModuleName Spoor -CommandName Test-Path -MockWith { $true } -ParameterFilter { "$LiteralPath" -like 'Cert:*' }
         # Geen enkele verwijdering is echt; we controleren enkel welke paden gevraagd werden
         Mock -ModuleName Spoor -CommandName Remove-Item
