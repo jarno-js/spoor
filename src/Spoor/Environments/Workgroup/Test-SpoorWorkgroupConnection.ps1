@@ -79,8 +79,8 @@
                 $adres = $naam
                 $poort = 5986
             } else {
-                $adres = Resolve-SpoorWorkgroupAddress -ComputerName $naam -IPv4Address @($registratie.IPv4Addresses)
                 $poort = [int]$registratie.Port
+                $adres = Resolve-SpoorWorkgroupAddress -ComputerName $naam -IPv4Address @($registratie.IPv4Addresses) -Port $poort
             }
 
             $resultaat.PortOpen = Test-SpoorTcpPort -ComputerName $adres -Port $poort -TimeoutMilliseconds 3000

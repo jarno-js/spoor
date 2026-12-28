@@ -85,9 +85,10 @@
             # verbinding is nog versleuteld, maar met de aanvaller, die zo de aanmelding van een
             # admin-account te pakken krijgt en valse resultaten kan teruggeven.
             # Een certificaatfout los je op door de pc opnieuw te registreren.
+            $poort = [int]$registratie.Port
             $sessieParameters = @{
-                ComputerName  = Resolve-SpoorWorkgroupAddress -ComputerName $naam -IPv4Address @($registratie.IPv4Addresses)
-                Port          = [int]$registratie.Port
+                ComputerName  = Resolve-SpoorWorkgroupAddress -ComputerName $naam -IPv4Address @($registratie.IPv4Addresses) -Port $poort
+                Port          = $poort
                 UseSSL        = $true
                 Credential    = $credential
                 SessionOption = New-PSSessionOption -OpenTimeout ($OpenTimeoutSeconds * 1000) -OperationTimeout ($OperationTimeoutSeconds * 1000)

@@ -23,20 +23,46 @@ Describe 'New-SpoorWorkgroupSession' {
         Mock -ModuleName Spoor -CommandName Test-SpoorWorkgroupSecret -MockWith { $true }
         Mock -ModuleName Spoor -CommandName Get-Secret -MockWith { [pscredential]::new('PC-01\spoor-admin', [securestring]::new()) }
         Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress -MockWith { '192.168.1.21' }
+        # Valt enkel terug op de poorttest als de naam niet naar een geregistreerd IPv4-adres
+        # resolvet (zie Resolve-SpoorWorkgroupAddress); hier altijd bereikbaar.
+        Mock -ModuleName Spoor -CommandName Test-SpoorTcpPort -MockWith { $true }
         Mock -ModuleName Spoor -CommandName New-PSSession -MockWith { [PSCustomObject]@{ Doel = "$ComputerName" } }
     }
 
-    It 'verbindt op naam via HTTPS, met de poort uit de registratie en de credential uit de kluis' {
-        (Invoke-Sessie).Doel | Should -Be 'PC-01'
+    It 'verbindt op het IPv4-adres waarnaar de naam resolvet (nooit op naam), via HTTPS, met de poort uit de registratie en de credential uit de kluis' {
+        (Invoke-Sessie).Doel | Should -Be '192.168.1.21'
         Should -Invoke -ModuleName Spoor -CommandName Get-Secret -Times 1 -Exactly -ParameterFilter { $Name -eq 'Spoor-PC-01' -and $Vault -eq 'Spoor' }
         Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 1 -Exactly -ParameterFilter {
-            $UseSSL -and $Port -eq 5986 -and $Credential.UserName -eq 'PC-01\spoor-admin'
+            $UseSSL -and $Port -eq 5986 -and $Credential.UserName -eq 'PC-01\spoor-admin' -and $ComputerName -eq '192.168.1.21'
         }
+        # Nooit een poorttest nodig: de naam resolvet al naar een geregistreerd adres
+        Should -Invoke -ModuleName Spoor -CommandName Test-SpoorTcpPort -Times 0
     }
 
-    It 'gebruikt het eerste IP-adres uit de registratie als de naam niet gevonden wordt' {
+    It 'valt terug op het eerste geregistreerde IPv4-adres dat bereikbaar is als de naam niet naar een geregistreerd adres resolvet' {
         Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress
         (Invoke-Sessie).Doel | Should -Be '192.168.1.21'
+        Should -Invoke -ModuleName Spoor -CommandName Test-SpoorTcpPort -Times 1 -Exactly -ParameterFilter { $ComputerName -eq '192.168.1.21' -and $Port -eq 5986 }
+    }
+
+    It 'probeert het tweede geregistreerde IPv4-adres als het eerste niet bereikbaar is' {
+        Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress
+        Mock -ModuleName Spoor -CommandName Test-SpoorTcpPort -MockWith { $ComputerName -eq '10.0.0.5' }
+        (Invoke-Sessie).Doel | Should -Be '10.0.0.5'
+    }
+
+    It 'verbindt NOOIT op IPv6: Get-SpoorHostAddress geeft enkel IPv4 terug en de naam wordt zelf nooit meegegeven aan New-PSSession' {
+        Invoke-Sessie | Out-Null
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 1 -Exactly -ParameterFilter { $ComputerName -ne 'PC-01' -and $ComputerName -match '^\d+\.\d+\.\d+\.\d+$' }
+    }
+
+    It 'geeft een duidelijke fout als geen enkel geregistreerd adres bereikbaar is' {
+        Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress
+        Mock -ModuleName Spoor -CommandName Test-SpoorTcpPort -MockWith { $false }
+        $uitvoer = @(Invoke-Sessie 2>&1)
+        $uitvoer[0] | Should -BeOfType ([System.Management.Automation.ErrorRecord])
+        $uitvoer[0].Exception.Message | Should -Match 'IP-adres gewijzigd.*Initialize-SpoorClient.*Register-SpoorClient'
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 0
     }
 
     It 'schakelt de certificaatcontrole nooit uit' {
@@ -85,15 +111,19 @@ Describe 'New-SpoorWorkgroupSession' {
 
     It 'gaat door met de volgende pc als er een faalt, en geeft de vertaalde melding' {
         New-SpoorTestClientFile -OutputPath $script:Uitvoer -ComputerName 'PC-02' | Out-Null
-        # Enkel PC-01 gebruikt hier zijn IP-adres, zodat de mock de twee pc's kan onderscheiden
-        Mock -ModuleName Spoor -CommandName New-PSSession -ParameterFilter { "$ComputerName" -eq 'PC-01' } -MockWith {
+        # PC-01 en PC-02 resolven in deze test naar hetzelfde adres (zie New-SpoorTestClientFile);
+        # Resolve-SpoorWorkgroupAddress zelf mocken op naam is hier dus de eenvoudigste manier om
+        # de mock voor New-PSSession de twee pc's te laten onderscheiden. Resolve's eigen
+        # IP-kiezende logica staat al apart getest in Resolve-SpoorWorkgroupAddress.Tests.ps1.
+        Mock -ModuleName Spoor -CommandName Resolve-SpoorWorkgroupAddress -MockWith { "ADRES-VAN-$ComputerName" }
+        Mock -ModuleName Spoor -CommandName New-PSSession -ParameterFilter { "$ComputerName" -eq 'ADRES-VAN-PC-01' } -MockWith {
             throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('x'), 'AccessDenied,PSSessionOpenFailed', 'OpenError', $null)
         }
         $uitvoer = @(Invoke-Sessie -ComputerName 'PC-01', 'PC-02' 2>&1)
         $fouten = @($uitvoer | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
         $fouten.Count | Should -Be 1
         $fouten[0].Exception.Message | Should -Match '^Toegang geweigerd op PC-01'
-        @($uitvoer | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }).Doel | Should -Be 'PC-02'
+        @($uitvoer | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }).Doel | Should -Be 'ADRES-VAN-PC-02'
     }
 }
 
