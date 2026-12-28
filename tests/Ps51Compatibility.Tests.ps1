@@ -9,6 +9,7 @@
 BeforeDiscovery {
     $script:TeControlerenMappen = @(
         (Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Environments\Workgroup\Client')
+        (Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Environments\Workgroup\Remote')
         (Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Collectors')
     )
     $script:TeControlerenBestanden = @(

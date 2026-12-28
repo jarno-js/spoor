@@ -200,18 +200,35 @@ function Test-SpoorEventUitgesloten {
         }
     }
 
-    if ($Category -in @('Logon', 'FailedLogon') -and $Velden.LogonType) {
-        if ([int]$Velden.LogonType -in $script:uitgeslotenLogonTypes) {
-            return 'Uitgesloten'
-        }
+    # Een gewist logboek is precies waarnaar regel R3 zoekt: nooit stilzwijgend uitsluiten,
+    # ongeacht welk account het deed (ook niet als dat toevallig een "ruis"-account is).
+    if ($Category -eq 'LogCleared') {
+        return $null
     }
 
-    foreach ($naam in @($Velden.SubjectUserName, $Velden.TargetUserName)) {
-        if (-not $naam) {
-            continue
+    if ($Category -in @('Logon', 'FailedLogon')) {
+        # Bij 4624/4625 is SubjectUserName typisch winlogon/SYSTEM (wie de aanmelding
+        # technisch opzette), NIET de persoon die aanmeldt: enkel TargetUserName (wie
+        # aanmeldt) is hier de account om op te filteren. Subject meenemen zou vrijwel elke
+        # interactieve aanmelding uitsluiten, want die heeft Subject = SYSTEM.
+        if ($Velden.LogonType -and [int]$Velden.LogonType -in $script:uitgeslotenLogonTypes) {
+            return 'Uitgesloten'
         }
+        if ($Velden.TargetUserName) {
+            foreach ($patroon in $script:uitgeslotenAccounts) {
+                if ($Velden.TargetUserName -like $patroon) {
+                    return 'Uitgesloten'
+                }
+            }
+        }
+        return $null
+    }
+
+    # Overige categorieën: SubjectUserName is hier de HANDELENDE account (wie deed het), en
+    # dat is waar een ruis-account (SYSTEM, een dienstaccount, ...) zinvol te filteren is.
+    if ($Velden.SubjectUserName) {
         foreach ($patroon in $script:uitgeslotenAccounts) {
-            if ($naam -like $patroon) {
+            if ($Velden.SubjectUserName -like $patroon) {
                 return 'Uitgesloten'
             }
         }
