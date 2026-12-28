@@ -179,9 +179,13 @@ try {
     }
 } catch {
     Write-SpoorClientLog -Message "Onboarding gestopt door een fout: $($_.Exception.Message)" -Level Error -LogPath $logPad
-    $stappen | Format-Table -AutoSize | Out-String | Write-Information -InformationAction Continue
+    # GEEN "... | Write-Information" (zonder -MessageData): in Windows PowerShell 5.1 bindt
+    # een pipeline niet op de MessageData-parameter van Write-Information (dat vraagt
+    # interactief om de parameter, of geeft "Missing mandatory parameter" niet-interactief).
+    # In PowerShell 7 werkt dat wel, dus dit viel hier niet op tot de echte VM-test.
+    Write-Information -MessageData ($stappen | Format-Table -AutoSize | Out-String) -InformationAction Continue
     throw "Spoor: de onboarding is gestopt. $($_.Exception.Message) Bekijk '$logPad' voor meer details, los het probleem op en voer dit script opnieuw uit (dat is veilig, het is idempotent)."
 }
 
-$stappen | Format-Table -AutoSize | Out-String | Write-Information -InformationAction Continue
-Write-Information 'Klaar. Breng de USB-stick terug naar de beheer-pc en voer Register-SpoorClient uit (deel 3).' -InformationAction Continue
+Write-Information -MessageData ($stappen | Format-Table -AutoSize | Out-String) -InformationAction Continue
+Write-Information -MessageData 'Klaar. Breng de USB-stick terug naar de beheer-pc en voer Register-SpoorClient uit (deel 3).' -InformationAction Continue

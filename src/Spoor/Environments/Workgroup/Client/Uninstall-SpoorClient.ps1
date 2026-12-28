@@ -161,7 +161,11 @@ try {
     Add-SpoorUninstallResult -Naam 'Firewallregels WinRM HTTP (ingebouwd)' -Status 'Fout' -Melding $_.Exception.Message
 }
 
-$resultaten | Format-Table -AutoSize | Out-String | Write-Information -InformationAction Continue
+# GEEN "... | Write-Information" (zonder -MessageData): in Windows PowerShell 5.1 bindt een
+# pipeline niet op de MessageData-parameter van Write-Information (dat vraagt interactief om
+# de parameter, of geeft "Missing mandatory parameter" niet-interactief). In PowerShell 7
+# werkt dat wel, dus dit viel hier niet op tot de echte VM-test.
+Write-Information -MessageData ($resultaten | Format-Table -AutoSize | Out-String) -InformationAction Continue
 Write-Information '' -InformationAction Continue
 Write-Information 'PowerShell Remoting heeft nu geen listener meer (Spoor verwijderde de HTTP-listener bij de installatie).' -InformationAction Continue
 Write-Information 'Wil je het standaard-remoting van Windows terug, voer dan uit: Enable-PSRemoting -Force' -InformationAction Continue

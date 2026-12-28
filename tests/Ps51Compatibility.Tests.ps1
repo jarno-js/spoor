@@ -48,11 +48,59 @@ BeforeAll {
             }
         }
     }
+
+    # Geeft, voor één bestand, een beschrijving terug van elke pipeline die eindigt op
+    # Write-Information zonder -MessageData en zonder een ander (positioneel) argument. In
+    # Windows PowerShell 5.1 bindt zo'n pipeline NIET op MessageData (dat vraagt interactief
+    # om de parameter, of geeft "Missing mandatory parameter" in een niet-interactieve
+    # uitvoering); in PowerShell 7 werkt het wel, dus een gemockte test in PowerShell 7 vindt
+    # dit nooit (zie Fix 2).
+    function Get-OnveiligeWriteInformationPipe {
+        param([string]$Path)
+
+        $fouten = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$fouten)
+        if ($fouten) {
+            throw "Syntaxfout in '$Path': $($fouten[0].Message)"
+        }
+
+        $pipelines = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.PipelineAst] }, $true)
+        foreach ($pipeline in $pipelines) {
+            if ($pipeline.PipelineElements.Count -lt 2) {
+                continue
+            }
+            $laatste = $pipeline.PipelineElements[-1]
+            if ($laatste -isnot [System.Management.Automation.Language.CommandAst] -or $laatste.GetCommandName() -ne 'Write-Information') {
+                continue
+            }
+
+            $heeftMessageData = $false
+            $heeftPositioneelArgument = $false
+            foreach ($element in $laatste.CommandElements | Select-Object -Skip 1) {
+                if ($element -is [System.Management.Automation.Language.CommandParameterAst]) {
+                    if ('MessageData'.StartsWith($element.ParameterName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $heeftMessageData = $true
+                    }
+                } else {
+                    $heeftPositioneelArgument = $true
+                }
+            }
+
+            if (-not $heeftMessageData -and -not $heeftPositioneelArgument) {
+                "regel $($laatste.Extent.StartLineNumber): $($pipeline.Extent.Text.Trim())"
+            }
+        }
+    }
 }
 
 Describe 'PowerShell 5.1-compatibiliteit van Client- en Collectors-scripts' {
     It 'gebruikt in <_.Name> geen $PSScriptRoot in een param()-standaardwaarde' -ForEach $script:TeControlerenBestanden {
         $gevonden = @(Get-PSScriptRootInParamDefault -Path $_.FullName)
         $gevonden | Should -BeNullOrEmpty -Because "`$PSScriptRoot is leeg in Windows PowerShell 5.1 als param()-standaardwaarden bepaald worden bij 'powershell.exe -File' vanuit een andere werkmap; bepaal de standaard in de body van het script (parameter(s): $($gevonden -join ', '))"
+    }
+
+    It 'piept in <_.Name> nooit rechtstreeks door naar Write-Information zonder -MessageData' -ForEach $script:TeControlerenBestanden {
+        $gevonden = @(Get-OnveiligeWriteInformationPipe -Path $_.FullName)
+        $gevonden | Should -BeNullOrEmpty -Because "in Windows PowerShell 5.1 bindt een pipeline niet op Write-Information's MessageData-parameter; gebruik Write-Information -MessageData (...) -InformationAction Continue in plaats van '... | Write-Information' ($($gevonden -join '; '))"
     }
 }
