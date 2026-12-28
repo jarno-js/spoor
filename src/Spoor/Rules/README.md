@@ -53,7 +53,7 @@ Wijzig niets in `$Context`: andere regels krijgen dezelfde items.
 | Veld | Betekenis |
 |------|-----------|
 | `RuleId` | De `Id` van de regel. |
-| `SubjectType` | `File`, `Account`, `Autostart` of `Process`. |
+| `SubjectType` | `File`, `Account`, `Autostart`, `Process` of `Log`. `Log` is enkel voor signalen over het logboek/de auditinstellingen zelf (bv. "auditing staat uit"), niet over een gebeurtenis die erin staat — die hoort bij `Account` (wie deed het). |
 | `SubjectKey` | Waar het over gaat, genormaliseerd: bij `File` het volledige pad in kleine letters zonder `\\?\`, bij `Account` de SID. |
 | `Subject` | Optioneel. Leesbare naam, bv. het pad met hoofdletters of de accountnaam. |
 | `Title`, `Detail` | Korte titel en uitleg. |
@@ -75,3 +75,4 @@ velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
 |----|------|-------|-------|
 | R1 | `UserPathExecutable` | Processes of Autostarts | Programma's in een gebruikersmap zonder handtekening van een vertrouwde uitgever |
 | R2 | `NewSinceBaseline` | Autostarts of Accounts, en een baseline | Nieuwe of omgeleide autostarts, nieuwe accounts en groepsleden |
+| R3 | `EventLogCleared` | Events | Een gewist logboek (sterke aanwijzing dat sporen gewist zijn), en audit-subcategorieën die uitstaan |

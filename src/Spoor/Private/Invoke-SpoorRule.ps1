@@ -43,7 +43,7 @@
             # Het aantal verschillende regels bepaalt wat Kritiek is, dus dit moet kloppen
             throw "een signaal heeft RuleId '$($signaal.RuleId)' in plaats van '$($Rule.Id)'"
         }
-        if ($signaal.SubjectType -notin @('File', 'Account', 'Autostart', 'Process') -or -not $signaal.SubjectKey) {
+        if ($signaal.SubjectType -notin @('File', 'Account', 'Autostart', 'Process', 'Log') -or -not $signaal.SubjectKey) {
             throw "een signaal heeft een ongeldig onderwerp ('$($signaal.SubjectType)', '$($signaal.SubjectKey)')"
         }
         if ($null -eq $signaal.PSObject.Properties['Weight'] -or $null -eq $signaal.Weight) {

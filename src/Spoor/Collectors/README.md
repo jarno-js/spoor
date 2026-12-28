@@ -130,4 +130,5 @@ allerlaatste in het script: Spoor vergelijkt ze met het moment waarop de collect
 | C1 | `Processes` | 10 | ja | Draaiende processen met ouder, command line, eigenaar, hash en handtekening |
 | C2 | `Autostarts` | 30 | ja | Alles wat automatisch start: diensten, taken, Run-sleutels, Startup (met Autoruns nog veel meer) |
 | C3 | `Accounts` | 40 | nee | Lokale accounts en de leden van lokale groepen |
+| C4 | `Events` | 50 | ja | Aanmeldingen, accountwijzigingen, procesaanmaak, taken, diensten en gewiste logboeken (Security/System), plus de audit-status en loggegevens zelf |
 | C6 | `System` | 90 | nee | Windows-versie, hardware, opstarttijd, tijdzone en klok |
