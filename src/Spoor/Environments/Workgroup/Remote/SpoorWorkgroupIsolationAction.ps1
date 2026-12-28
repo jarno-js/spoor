@@ -258,7 +258,10 @@ function Disable-SpoorIsolationResult {
     $bewaard = Get-ItemProperty -Path $spoorStatePad -ErrorAction Stop
 
     foreach ($profielNaam in $firewallProfielen) {
-        $ingeschakeld = [bool]([int]$bewaard."$($profielNaam)_Enabled")
+        # -Enabled verwacht tekst ('True'/'False'), geen [bool]: dat laatste geeft een
+        # ArgumentTransformationException (Set-NetFirewallProfile's -Enabled is intern een
+        # GpoBoolean-type, dat geen rechtstreekse cast vanaf System.Boolean aanvaardt).
+        $ingeschakeld = "$([bool]([int]$bewaard."$($profielNaam)_Enabled"))"
         Set-NetFirewallProfile -Profile $profielNaam -Enabled $ingeschakeld `
             -DefaultInboundAction $bewaard."$($profielNaam)_DefaultInboundAction" `
             -DefaultOutboundAction $bewaard."$($profielNaam)_DefaultOutboundAction"
@@ -281,7 +284,12 @@ function Get-SpoorIsolationStatusResult {
 
     $regels = @(Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue)
     $taak = Get-ScheduledTask -TaskName $taakNaam -ErrorAction SilentlyContinue
-    $bewaard = Get-ItemProperty -Path $spoorStatePad -ErrorAction SilentlyContinue
+    # EERST Test-Path, net als Disable/Backup-SpoorIsolationStateIfNeeded hierboven: zo wordt
+    # Get-ItemProperty nooit aangeroepen op een sleutel die niet bestaat.
+    $bewaard = $null
+    if (Test-Path -Path $spoorStatePad) {
+        $bewaard = Get-ItemProperty -Path $spoorStatePad -ErrorAction SilentlyContinue
+    }
 
     $isolatedAtUtc = $null
     $examiner = $null
