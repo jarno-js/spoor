@@ -274,6 +274,29 @@
         }
     }
 
+    # Containment (optioneel, deel 11): hoe Invoke-SpoorContainment een pc isoleert
+    if ($Config.Contains('Containment') -and $null -ne $Config.Containment) {
+        $containment = $Config.Containment
+        if ($containment -isnot [hashtable]) {
+            $fouten.Add("Containment moet een hashtable zijn (@{ ... }).")
+        } else {
+            foreach ($sleutel in $containment.Keys) {
+                if ($sleutel -notin @('AllowDhcp', 'ConfirmSeconds')) {
+                    $fouten.Add("Containment kent de sleutel '$sleutel' niet. Beschikbaar: AllowDhcp, ConfirmSeconds.")
+                }
+            }
+            if ($containment.Contains('AllowDhcp') -and $containment.AllowDhcp -isnot [bool]) {
+                $fouten.Add("Containment.AllowDhcp moet `$true of `$false zijn.")
+            }
+            if ($containment.Contains('ConfirmSeconds')) {
+                $waarde = $containment.ConfirmSeconds
+                if ($waarde -isnot [int] -or $waarde -lt 10 -or $waarde -gt 3600) {
+                    $fouten.Add("Containment.ConfirmSeconds ($waarde) moet een geheel getal zijn tussen 10 en 3600.")
+                }
+            }
+        }
+    }
+
     # Dynamisch opgevraagd, net als de collectors hieronder
     $beschikbareRegels = @(Get-SpoorRule)
 

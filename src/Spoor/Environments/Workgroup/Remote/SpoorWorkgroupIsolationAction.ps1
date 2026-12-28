@@ -1,0 +1,317 @@
+﻿#Requires -Version 5.1
+
+<#
+.SYNOPSIS
+    Isoleert deze pc van het netwerk (of draait dat terug, of leest enkel de status), via de
+    Windows Firewall.
+
+.DESCRIPTION
+    Draait op de DOEL-pc: via de sessie (Invoke-Command, Enable-/Disable-/Get-SpoorWorkgroup
+    Isolation.ps1) of, bij het veiligheidsnet, door Windows zelf (als geplande taak, SYSTEM).
+    Staat daarom hier, NIET rechtstreeks in Environments/Workgroup/: zie de WHY-uitleg in
+    Remote/SpoorWorkgroupLoggingAction.ps1 (hetzelfde geldt hier). Standalone: geen functies van
+    Spoor, geen $PSScriptRoot, geen PowerShell 7-syntax.
+
+    WAAROM BLOKKEERregels, en niet gewoon de standaardactie (DefaultInboundAction/
+    DefaultOutboundAction) op 'Block' zetten? Windows Firewall past EERST alle blokkeerregels
+    toe, dan pas toestaanregels, en pas als niets van beide matcht de standaardactie. Een pc
+    heeft na jaren gebruik allerlei bestaande toestaanregels (programma's, Windows zelf, ...);
+    die zouden een gewijzigde standaardactie gewoon omzeilen en de isolatie nutteloos maken. Een
+    EXPLICIETE blokkeerregel (groep 'Spoor Isolatie') wint wél altijd van zo'n toestaanregel.
+
+    WAAROM een veiligheidsnet (de geplande taak)? Een fout in de regels (bv. een verkeerd
+    IP-adres voor de beheer-pc) mag een pc op afstand niet ONBEREIKBAAR maken: er is dan geen
+    enkele manier meer om dat van op afstand recht te zetten. Daarom maakt Enable, VOOR de
+    firewall effectief wijzigt, een eenmalige geplande taak (als SYSTEM, dus ook zonder
+    aangemelde gebruiker) die de isolatie na ConfirmSeconds automatisch weer ongedaan maakt.
+    Lukt het de beheer-pc om nadien een NIEUWE sessie te openen (zie Enable-SpoorWorkgroupIsolation),
+    dan annuleert ze die taak (Confirm); lukt dat niet, dan herstelt de doel-pc zichzelf, zonder
+    dat daar nog een opdracht van de beheer-pc voor nodig is.
+
+    WAAROM blijft DHCP toegelaten (AllowDhcp)? Zonder een geldige DHCP-lease verliest de
+    geïsoleerde pc na verloop van tijd haar eigen IP-adres, en daarmee ALSNOG haar
+    bereikbaarheid voor de beheer-pc (die verbindt op het IP-adres uit de registratie). DHCP
+    gebruikt UDP-poorten 67 (server) en 68 (client); de UDP-blokkeerregels sluiten die twee
+    poorten daarom uit (zie Get-SpoorIsolationFirewallRuleSpec hieronder). Een losse
+    TOESTAANregel voor DHCP zou NIET werken: zie de WHY hierboven, een blokkeerregel wint altijd,
+    dus de blokkeerregel zelf mag DHCP-verkeer gewoon niet als doelwit hebben.
+
+    WAAROM geen aparte regel voor loopback (127.0.0.1)? Windows Firewall filtert loopback-verkeer
+    sowieso nooit (het verlaat de netwerkkaart niet); er is dus niets om een uitzondering voor te
+    maken.
+
+.PARAMETER Action
+    'Enable', 'Disable', 'Confirm' of 'GetStatus'.
+
+.PARAMETER ManagementHostIPv4
+    Het IPv4-adres van de beheer-pc: het enige adres dat niet geblokkeerd wordt. Enkel nodig bij
+    'Enable' (louter informatief, voor de status-/back-upgegevens).
+
+.PARAMETER BlockedIPv4Ranges
+    De IPv4-bereiken die geblokkeerd moeten worden (zie ConvertTo-SpoorIPv4RangeExcluding in de
+    module: dat rekenwerk gebeurt op de BEHEER-pc, niet hier, want het heeft niets met DEZE pc te
+    maken). Enkel nodig bij 'Enable'.
+
+.PARAMETER AllowDhcp
+    Of de UDP-poorten 67/68 (DHCP) van de blokkade uitgesloten worden. Enkel nodig bij 'Enable'.
+
+.PARAMETER ConfirmSeconds
+    Na hoeveel seconden de geplande taak (veiligheidsnet) de isolatie automatisch terugdraait.
+    Enkel nodig bij 'Enable'.
+
+.PARAMETER Examiner
+    Wie de isolatie aanvroeg (voor de back-up/status). Enkel nodig bij 'Enable'.
+
+.PARAMETER Reason
+    Waarom de isolatie aangevraagd is (voor de back-up/status). Enkel nodig bij 'Enable'.
+
+.PARAMETER ScriptText
+    De volledige tekst van DIT bestand, om op schijf te zetten zodat de geplande taak zichzelf
+    (met -Action Disable) kan aanroepen zonder dat daarvoor een sessie naar de beheer-pc nodig is.
+    Enkel nodig bij 'Enable'.
+
+.EXAMPLE
+    .\SpoorWorkgroupIsolationAction.ps1 -Action GetStatus
+#>
+[CmdletBinding()]
+param(
+    [string]
+    $Action,
+
+    [string]
+    $ManagementHostIPv4,
+
+    [string[]]
+    $BlockedIPv4Ranges,
+
+    [bool]
+    $AllowDhcp = $true,
+
+    [int]
+    $ConfirmSeconds = 120,
+
+    [string]
+    $Examiner,
+
+    [string]
+    $Reason,
+
+    [string]
+    $ScriptText
+)
+
+$spoorIsolationMap = 'C:\ProgramData\Spoor\Isolation'
+$spoorIsolationScriptPad = Join-Path -Path $spoorIsolationMap -ChildPath 'SpoorWorkgroupIsolationAction.ps1'
+$spoorStatePad = 'HKLM:\SOFTWARE\Spoor\Isolation'
+$firewallGroep = 'Spoor Isolatie'
+$taakNaam = 'Spoor Isolatie Veiligheidsnet'
+$firewallProfielen = @('Domain', 'Private', 'Public')
+
+# ---------------------------------------------------------------- Firewallregels samenstellen
+
+function Get-SpoorIsolationFirewallRuleSpec {
+    <#
+    .SYNOPSIS
+        Bouwt de lijst blokkeerregels die Enable moet aanmaken (zonder ze aan te maken).
+    #>
+    param([bool]$AllowDhcp)
+
+    if ($AllowDhcp) {
+        # UDP: alle poorten BEHALVE 67 en 68 (DHCP-server/client): zie de WHY hierboven.
+        return @(
+            @{ Name = 'Spoor-Isolatie-TCP-In'; Direction = 'Inbound'; Protocol = 'TCP' }
+            @{ Name = 'Spoor-Isolatie-TCP-Uit'; Direction = 'Outbound'; Protocol = 'TCP' }
+            @{ Name = 'Spoor-Isolatie-UDP-In'; Direction = 'Inbound'; Protocol = 'UDP'; LocalPort = @('1-66', '69-65535') }
+            @{ Name = 'Spoor-Isolatie-UDP-Uit'; Direction = 'Outbound'; Protocol = 'UDP'; LocalPort = @('1-66', '69-65535') }
+        )
+    }
+
+    return @(
+        @{ Name = 'Spoor-Isolatie-Any-In'; Direction = 'Inbound'; Protocol = 'Any' }
+        @{ Name = 'Spoor-Isolatie-Any-Uit'; Direction = 'Outbound'; Protocol = 'Any' }
+    )
+}
+
+# ---------------------------------------------------------------- Back-up (enkel de eerste keer)
+
+function Backup-SpoorIsolationStateIfNeeded {
+    <#
+    .DESCRIPTION
+        Zoals Backup-SpoorLoggingStateIfNeeded (Remote/SpoorWorkgroupLoggingAction.ps1): enkel bij
+        de EERSTE uitvoering bewaard, zodat een latere (overbodige) Enable-aanroep niet de AL
+        gewijzigde firewallstaat als "oorspronkelijk" zou bewaren. Bewaart ook WIE en WAAROM: dat
+        is de enige plaats waar die gegevens op de doel-pc zelf staan (GetStatus leest ze
+        rechtstreeks terug, ook als de beheer-pc haar eigen registratie ooit kwijt zou raken).
+    #>
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'De aanroeper (Enable-SpoorWorkgroupIsolation) heeft al ShouldProcess per pc aangeroepen; dit is enkel de uitvoering.')]
+    param([string]$ManagementHostIPv4, [string]$Examiner, [string]$Reason)
+
+    if (Test-Path -Path $spoorStatePad) {
+        return
+    }
+
+    New-Item -Path $spoorStatePad -Force | Out-Null
+
+    foreach ($profielNaam in $firewallProfielen) {
+        $profiel = Get-NetFirewallProfile -Profile $profielNaam
+        New-ItemProperty -Path $spoorStatePad -Name "$($profielNaam)_Enabled" -Value ([int][bool]$profiel.Enabled) -PropertyType DWord -Force | Out-Null
+        New-ItemProperty -Path $spoorStatePad -Name "$($profielNaam)_DefaultInboundAction" -Value "$($profiel.DefaultInboundAction)" -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $spoorStatePad -Name "$($profielNaam)_DefaultOutboundAction" -Value "$($profiel.DefaultOutboundAction)" -PropertyType String -Force | Out-Null
+    }
+
+    # ManagementHostIPv4 bewaard voor GetStatus: zo blijft zichtbaar welk adres NIET geblokkeerd
+    # werd, ook als ManagementHost.IPAddress in de configuratie nadien zou wijzigen.
+    New-ItemProperty -Path $spoorStatePad -Name 'ManagementHostIPv4' -Value "$ManagementHostIPv4" -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $spoorStatePad -Name 'IsolatedAtUtc' -Value ([datetime]::UtcNow.ToString('o')) -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $spoorStatePad -Name 'Examiner' -Value "$Examiner" -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $spoorStatePad -Name 'Reason' -Value "$Reason" -PropertyType String -Force | Out-Null
+}
+
+# ---------------------------------------------------------------- Enable
+
+function Enable-SpoorIsolationResult {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'De aanroeper (Enable-SpoorWorkgroupIsolation) heeft al ShouldProcess per pc aangeroepen; dit is enkel de uitvoering.')]
+    param([string]$ManagementHostIPv4, [string[]]$BlockedIPv4Ranges, [bool]$AllowDhcp, [int]$ConfirmSeconds, [string]$Examiner, [string]$Reason, [string]$ScriptText)
+
+    if (-not $BlockedIPv4Ranges -or $BlockedIPv4Ranges.Count -eq 0) {
+        throw 'Spoor: geen BlockedIPv4Ranges meegekregen; de isolatie zou dan ALLES blokkeren, ook de beheer-pc zelf.'
+    }
+
+    Backup-SpoorIsolationStateIfNeeded -ManagementHostIPv4 $ManagementHostIPv4 -Examiner $Examiner -Reason $Reason
+
+    # ALTIJD opnieuw aanzetten: een aanvaller kan de firewall intussen uitgezet hebben, en een
+    # uitgeschakelde firewall negeert ALLE regels hieronder.
+    Set-NetFirewallProfile -Profile $firewallProfielen -Enabled True
+
+    # Idempotent: eerst een eventuele vorige (onvolledige of verouderde) groep verwijderen.
+    Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+
+    $remoteAdressen = @($BlockedIPv4Ranges) + '::/0'
+    foreach ($spec in (Get-SpoorIsolationFirewallRuleSpec -AllowDhcp $AllowDhcp)) {
+        $regelParameters = @{
+            Name          = $spec.Name
+            DisplayName   = $spec.Name
+            Group         = $firewallGroep
+            Direction     = $spec.Direction
+            Protocol      = $spec.Protocol
+            RemoteAddress = $remoteAdressen
+            Action        = 'Block'
+            Profile       = 'Any'
+            Enabled       = 'True'
+        }
+        if ($spec.ContainsKey('LocalPort')) {
+            $regelParameters.LocalPort = $spec.LocalPort
+        }
+        New-NetFirewallRule @regelParameters | Out-Null
+    }
+
+    # Het script op schijf zetten (voor de geplande taak hieronder) en de taak zelf: zie de WHY
+    # over het veiligheidsnet bovenaan dit bestand.
+    if (-not (Test-Path -Path $spoorIsolationMap)) {
+        New-Item -ItemType Directory -Path $spoorIsolationMap -Force | Out-Null
+    }
+    Set-Content -LiteralPath $spoorIsolationScriptPad -Value $ScriptText -Encoding utf8 -Force
+
+    Unregister-ScheduledTask -TaskName $taakNaam -Confirm:$false -ErrorAction SilentlyContinue
+    $taakActie = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$spoorIsolationScriptPad`" -Action Disable"
+    $taakTrigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddSeconds($ConfirmSeconds))
+    $taakPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName $taakNaam -Action $taakActie -Trigger $taakTrigger -Principal $taakPrincipal -Description 'Spoor: draait een netwerkisolatie automatisch terug als die niet tijdig bevestigd wordt (zie Invoke-SpoorContainment).' -Force | Out-Null
+
+    $aantalRegels = @(Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue).Count
+
+    return [PSCustomObject]@{
+        ComputerName = $env:COMPUTERNAME
+        RuleCount    = $aantalRegels
+    }
+}
+
+# ---------------------------------------------------------------- Confirm
+
+function Confirm-SpoorIsolationResult {
+    <#
+    .DESCRIPTION
+        Wordt enkel aangeroepen nadat de beheer-pc, via een NIEUWE sessie, bewezen heeft dat
+        deze pc nog normaal bereikbaar is: de isolatie is dan "goedgekeurd" en het veiligheidsnet
+        (dat anders alles na ConfirmSeconds zou terugdraaien) is niet langer nodig.
+    #>
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'De aanroeper (Enable-SpoorWorkgroupIsolation) heeft al ShouldProcess per pc aangeroepen; dit is enkel de uitvoering.')]
+    param()
+
+    Unregister-ScheduledTask -TaskName $taakNaam -Confirm:$false -ErrorAction SilentlyContinue
+
+    return [PSCustomObject]@{
+        ComputerName = $env:COMPUTERNAME
+    }
+}
+
+# ---------------------------------------------------------------- Disable
+
+function Disable-SpoorIsolationResult {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'De aanroeper (Disable-SpoorWorkgroupIsolation, of de geplande taak als SYSTEM) heeft de bevestiging al gegeven; dit is enkel de uitvoering.')]
+    param()
+
+    if (-not (Test-Path -Path $spoorStatePad)) {
+        throw "Spoor: er is op deze pc geen bewaarde oorspronkelijke firewallstaat ($spoorStatePad); Enable-SpoorIsolation is hier nooit (succesvol) uitgevoerd."
+    }
+
+    $bewaard = Get-ItemProperty -Path $spoorStatePad -ErrorAction Stop
+
+    foreach ($profielNaam in $firewallProfielen) {
+        $ingeschakeld = [bool]([int]$bewaard."$($profielNaam)_Enabled")
+        Set-NetFirewallProfile -Profile $profielNaam -Enabled $ingeschakeld `
+            -DefaultInboundAction $bewaard."$($profielNaam)_DefaultInboundAction" `
+            -DefaultOutboundAction $bewaard."$($profielNaam)_DefaultOutboundAction"
+    }
+
+    Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $taakNaam -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $spoorIsolationScriptPad -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $spoorStatePad -Recurse -Force -ErrorAction SilentlyContinue
+
+    return [PSCustomObject]@{
+        ComputerName = $env:COMPUTERNAME
+    }
+}
+
+# ---------------------------------------------------------------- GetStatus
+
+function Get-SpoorIsolationStatusResult {
+    param()
+
+    $regels = @(Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue)
+    $taak = Get-ScheduledTask -TaskName $taakNaam -ErrorAction SilentlyContinue
+    $bewaard = Get-ItemProperty -Path $spoorStatePad -ErrorAction SilentlyContinue
+
+    $isolatedAtUtc = $null
+    $examiner = $null
+    $reden = $null
+    $managementHostIPv4 = $null
+    if ($null -ne $bewaard) {
+        $isolatedAtUtc = $bewaard.IsolatedAtUtc
+        $examiner = $bewaard.Examiner
+        $reden = $bewaard.Reason
+        $managementHostIPv4 = $bewaard.ManagementHostIPv4
+    }
+
+    return [PSCustomObject]@{
+        ComputerName       = $env:COMPUTERNAME
+        IsIsolated         = ($regels.Count -gt 0)
+        IsolatedAtUtc      = $isolatedAtUtc
+        IsolatedBy         = $examiner
+        Reason             = $reden
+        ManagementHostIPv4 = $managementHostIPv4
+        RuleCount          = $regels.Count
+        SafetyTaskPresent  = ($null -ne $taak)
+    }
+}
+
+# ---------------------------------------------------------------- Uitvoeren
+
+switch ($Action) {
+    'Enable' { Enable-SpoorIsolationResult -ManagementHostIPv4 $ManagementHostIPv4 -BlockedIPv4Ranges $BlockedIPv4Ranges -AllowDhcp $AllowDhcp -ConfirmSeconds $ConfirmSeconds -Examiner $Examiner -Reason $Reason -ScriptText $ScriptText }
+    'Confirm' { Confirm-SpoorIsolationResult }
+    'Disable' { Disable-SpoorIsolationResult }
+    'GetStatus' { Get-SpoorIsolationStatusResult }
+    default { throw "Spoor: onbekende Action '$Action' voor SpoorWorkgroupIsolationAction. Verwacht: Enable, Confirm, Disable of GetStatus." }
+}

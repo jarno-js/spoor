@@ -146,6 +146,14 @@
         Name = 'spoor-admin'  # 'spoor-admin' is ook de standaardwaarde als dit alles ontbreekt
     }
 
+    # Optioneel: instellingen voor het isoleren van een pc van het netwerk (deel 11,
+    # Invoke-SpoorContainment). Enkel het IP-adres van de beheer-pc (ManagementHost.IPAddress)
+    # blijft toegelaten; de rest wordt geblokkeerd met firewallregels.
+    Containment    = @{
+        AllowDhcp      = $true  # DHCP (UDP 67/68) blijft toegelaten, anders verliest de geïsoleerde pc na verloop van tijd haar eigen IP-adres
+        ConfirmSeconds = 120    # Veiligheidsnet: na zoveel seconden draait de doel-pc de isolatie zelf terug als de beheer-pc ze niet bevestigd heeft
+    }
+
     # Instellingen voor de (optionele) VirusTotal-controle van verdachte bestanden (deel 10).
     # De API-SLEUTEL ZELF staat hier bewust NOOIT in: enkel de NAAM van de omgevingsvariabele
     # waarin ze staat (ApiKeyEnvVar). Dit bestand kan in Git belanden of gedeeld worden; de
