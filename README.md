@@ -265,6 +265,23 @@ een samenvatting. Het script sluit af met exitcode 1 zodra er iets faalt. De scr
 compatibiliteit met Windows PowerShell 5.1 Desktop (`PSScriptAnalyzerSettings.Client.psd1`),
 omdat die standalone op de doel-pc draaien, los van de PowerShell 7.2 van de module zelf.
 
+## Bekende beperkingen
+
+Getest met echte VM's (VirtualBox, werkgroep, Windows PowerShell 5.1 op de doel-pc's); dat
+testen bracht deze beperkingen aan het licht die (nog) niet opgelost zijn:
+
+- **WinRM start vertraagd na het opstarten van de doel-pc.** Vlak na een herstart kan
+  `Register-SpoorClient`/`Test-SpoorConnection` de poort nog niet bereiken, ook al staat de pc
+  al aan: de WinRM-dienst heeft na het opstarten nog even nodig. Wacht een minuut en probeer
+  opnieuw.
+- **Autoruns is de eerste keer per pc traag.** Autorunsc controleert bij elk bestand online of
+  de uitgever nog vertrouwd is (bij Microsoft/VirusTotal); de eerste keer op een doel-pc kan dat
+  merkbaar lang duren (en vereist internettoegang op die pc). Nadien is dat sneller, vermoedelijk
+  door caching aan de kant van Autoruns zelf.
+- **Windows 11 Pro is nog niet getest.** Deel 2 t/m 7 zijn enkel getest op Windows 11 Home-VM's.
+  Test-SpoorClientPrerequisite herkent Pro al wel (Edition), maar het volledige traject is er
+  nog niet mee doorlopen.
+
 ## Status
 
 Deel 1 – fundament: klaar.
