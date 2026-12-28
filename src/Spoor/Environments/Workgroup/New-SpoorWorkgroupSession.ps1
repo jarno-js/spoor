@@ -23,6 +23,13 @@
         Hoe lang een bewerking in de sessie maximaal mag duren. Zonder deze parameter geldt
         Connection.OperationTimeoutSeconds uit de configuratie, en anders 600.
 
+    .PARAMETER Credential
+        Optioneel: de credential al meegeven in plaats van ze hier uit de kluis te halen (zie
+        Get-SpoorWorkgroupCredential). Nodig bij parallel verzamelen (deel 9): een thread mag
+        NOOIT zelf Get-Secret aanroepen (een prompt van SecretStore in een achtergrondthread
+        hangt, zonder dat de gebruiker ooit een prompt te zien krijgt om op te antwoorden).
+        Enkel zinvol met ÉÉN naam in -ComputerName.
+
     .EXAMPLE
         New-SpoorWorkgroupSession -Config $config -ComputerName 'PC-01', 'PC-02'
 
@@ -50,7 +57,12 @@
         [Parameter()]
         [ValidateRange(1, 3600)]
         [int]
-        $OperationTimeoutSeconds = 600
+        $OperationTimeoutSeconds = 600,
+
+        [Parameter()]
+        [AllowNull()]
+        [pscredential]
+        $Credential
     )
 
     # WAAROM twee timeouts? Openen moet snel falen: een pc die uit staat, zou anders het hele
@@ -70,13 +82,27 @@
     $kluisNaam = Get-SpoorWorkgroupVaultName -Config $Config
 
     foreach ($naam in $ComputerName) {
-        $credential = $null
+        $credentialTeGebruiken = $null
         try {
             $registratie = Get-SpoorWorkgroupClientRegistration -Config $Config -ComputerName $naam
-            if ($null -eq $registratie -or -not (Test-SpoorWorkgroupSecret -VaultName $kluisNaam -ComputerName $naam)) {
+            if ($null -eq $registratie) {
                 throw "$naam is niet geregistreerd, voer Register-SpoorClient uit."
             }
-            $credential = Get-Secret -Name "Spoor-$naam" -Vault $kluisNaam -ErrorAction Stop
+
+            if ($PSBoundParameters.ContainsKey('Credential')) {
+                # De aanroeper (bv. een thread bij parallel verzamelen) heeft de credential al
+                # uit de kluis gehaald: hier NOOIT zelf Get-Secret/Test-SpoorWorkgroupSecret
+                # aanroepen, ook niet om te "controleren" of de pc geregistreerd is.
+                if ($null -eq $Credential) {
+                    throw "$naam heeft geen credential meegekregen (niet geregistreerd, of de kluis kon niet geraadpleegd worden)."
+                }
+                $credentialTeGebruiken = $Credential
+            } else {
+                if (-not (Test-SpoorWorkgroupSecret -VaultName $kluisNaam -ComputerName $naam)) {
+                    throw "$naam is niet geregistreerd, voer Register-SpoorClient uit."
+                }
+                $credentialTeGebruiken = Get-Secret -Name "Spoor-$naam" -Vault $kluisNaam -ErrorAction Stop
+            }
 
             # NOOIT -SkipCACheck of -SkipCNCheck toevoegen, ook niet "om even te testen".
             # HTTPS doet twee dingen: versleutelen EN bewijzen met wie je praat. -SkipCACheck
@@ -90,7 +116,7 @@
                 ComputerName  = Resolve-SpoorWorkgroupAddress -ComputerName $naam -IPv4Address @($registratie.IPv4Addresses) -Port $poort
                 Port          = $poort
                 UseSSL        = $true
-                Credential    = $credential
+                Credential    = $credentialTeGebruiken
                 SessionOption = New-PSSessionOption -OpenTimeout ($OpenTimeoutSeconds * 1000) -OperationTimeout ($OperationTimeoutSeconds * 1000)
                 ErrorAction   = 'Stop'
             }
@@ -111,7 +137,7 @@
             Write-SpoorLog -Message $melding -Level Warning -ComputerName $naam -Component $component -WarningAction SilentlyContinue
             Write-Error -Message $melding -TargetObject $naam -Category ConnectionError
         } finally {
-            $credential = $null
+            $credentialTeGebruiken = $null
         }
     }
 }

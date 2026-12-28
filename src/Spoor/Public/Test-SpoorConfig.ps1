@@ -213,6 +213,12 @@
                     }
                 }
             }
+            if ($Config.Connection.Contains('ThrottleLimit')) {
+                $drempel = $Config.Connection.ThrottleLimit
+                if ($drempel -isnot [int] -or $drempel -lt 1 -or $drempel -gt 16) {
+                    $fouten.Add("Connection.ThrottleLimit ($drempel) moet een geheel getal zijn tussen 1 en 16.")
+                }
+            }
         }
     }
 

@@ -27,6 +27,13 @@
     .PARAMETER Local
         Verzamelt op deze pc, zonder remoting.
 
+    .PARAMETER Credential
+        Optioneel: wordt rechtstreeks doorgegeven aan de NewSession-operatie van de omgeving
+        (zie New-SpoorWorkgroupSession -Credential). Nodig bij parallel verzamelen (deel 9):
+        deze functie draait dan in een thread job en mag zelf nooit de kluis aanspreken; de
+        hoofdthread haalt alle credentials vooraf op (Get-SpoorEnvironmentCommand -Operation
+        'GetCredentials') en geeft ze hier mee.
+
     .EXAMPLE
         Invoke-SpoorComputerCollection -Config $config -ComputerName 'PC-01' -Collector $collectors -Path $runMap -RunId $runId
 
@@ -62,7 +69,12 @@
 
         [Parameter()]
         [switch]
-        $Local
+        $Local,
+
+        [Parameter()]
+        [AllowNull()]
+        [pscredential]
+        $Credential
     )
 
     $gestart = [datetime]::UtcNow
@@ -84,7 +96,11 @@
             $doel.Local = $true
         } else {
             $sessieCommand = Get-SpoorEnvironmentCommand -Environment $Config.Environment -Operation 'NewSession'
-            $sessie = & $sessieCommand -Config $Config -ComputerName $ComputerName -ErrorAction Stop
+            $sessieParameters = @{ Config = $Config; ComputerName = $ComputerName; ErrorAction = 'Stop' }
+            if ($PSBoundParameters.ContainsKey('Credential')) {
+                $sessieParameters.Credential = $Credential
+            }
+            $sessie = & $sessieCommand @sessieParameters
             $doel.Session = $sessie
         }
 

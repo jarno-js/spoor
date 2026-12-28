@@ -66,9 +66,11 @@
         # @{ Path = 'C:\Users\*\AppData\Local\Programs\Microsoft VS Code\*'; Reason = 'Editor'; Rules = @('R1') }
     )
 
-    # Welke poorten als normaal beschouwd worden (later gebruikt door netwerkregels).
+    # Welke poorten als normaal beschouwd worden. Gebruikt door regel R4 (UnusualPort): een
+    # uitgaande verbinding of luisterende poort die hier niet in staat, geeft een signaal.
+    # Procesnamen zijn niet hoofdlettergevoelig.
     AllowedPorts   = @{
-        Global     = @(53, 80, 443)                        # Poorten die voor elk proces toegelaten zijn
+        Global     = @(53, 80, 123, 443, 5986)                      # DNS, HTTP(S), NTP, WinRM-HTTPS: voor elk proces toegelaten
         PerProcess = @{ 'Teams.exe' = @(3478, 3479, 3480, 3481) }  # Extra poorten die enkel voor dit specifieke proces toegelaten zijn
     }
 
@@ -115,6 +117,9 @@
     Connection     = @{
         OpenTimeoutSeconds      = 15   # Openen van de sessie: kort, zodat een pc die uit staat snel opgegeven wordt
         OperationTimeoutSeconds = 600  # Een bewerking in de sessie: lang, want een collector mag minuten duren
+        # Hoeveel pc's tegelijk verzameld worden (1 t/m 16). Hoger is sneller bij veel pc's,
+        # maar belast de beheer-pc (geheugen, netwerk) en de doel-pc's meer. Zie README.md.
+        ThrottleLimit           = 4
     }
 
     # Optioneel: de SecretManagement-kluis waarin de wachtwoorden van de doel-pc's versleuteld

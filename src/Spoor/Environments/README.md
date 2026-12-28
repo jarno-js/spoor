@@ -71,6 +71,7 @@ fout: de omgeving ondersteunt die operatie niet.
 | `EnableLogging`     | Zet logging aan via lokaal beleid (auditpol, register, loggrootte)   | Deel 8 |
 | `DisableLogging`    | Draait `EnableLogging` exact terug                                    | Deel 8 |
 | `GetLoggingStatus`  | Leest enkel of de logging-instellingen van `EnableLogging` aanstaan   | Deel 8 |
+| `GetCredentials`    | Haalt de credentials van meerdere doel-pc's in één keer uit de kluis  | Deel 9 |
 
 De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie krijgt
 `-Config`, de hashtable van `Get-SpoorConfig`:
@@ -85,6 +86,7 @@ De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie kr
 | `EnableLogging`   | `Enable-Spoor<Naam>Logging`     | `-ComputerName`                                             | per pc: ComputerName, Items (per instelling: Voor, Na, Gewijzigd), Status, Message |
 | `DisableLogging`  | `Disable-Spoor<Naam>Logging`    | `-ComputerName`                                             | per pc: ComputerName, Status, Message |
 | `GetLoggingStatus`| `Get-Spoor<Naam>LoggingStatus`  | `-ComputerName`                                             | per pc: ComputerName, Items (per instelling: Desired, Current, IsOk), Status, Message |
+| `GetCredentials`  | `Get-Spoor<Naam>Credential`     | `-ComputerName`                                             | per pc: ComputerName, Credential, Status, Message |
 
 ### Code die op de doel-pc draait, buiten `Client/`
 
