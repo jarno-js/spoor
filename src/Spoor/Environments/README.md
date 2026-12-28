@@ -72,6 +72,9 @@ fout: de omgeving ondersteunt die operatie niet.
 | `DisableLogging`    | Draait `EnableLogging` exact terug                                    | Deel 8 |
 | `GetLoggingStatus`  | Leest enkel of de logging-instellingen van `EnableLogging` aanstaan   | Deel 8 |
 | `GetCredentials`    | Haalt de credentials van meerdere doel-pc's in één keer uit de kluis  | Deel 9 |
+| `EnableIsolation`   | Isoleert een pc van het netwerk (enkel de beheer-pc blijft erbij kunnen) | Deel 11 |
+| `DisableIsolation`  | Draait `EnableIsolation` exact terug                                  | Deel 11 |
+| `GetIsolationStatus`| Leest enkel of een pc geïsoleerd is (en sinds wanneer, door wie)      | Deel 11 |
 
 De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie krijgt
 `-Config`, de hashtable van `Get-SpoorConfig`:
@@ -87,6 +90,16 @@ De functies en hun parameters (`<Naam>` = naam van de omgeving). Elke functie kr
 | `DisableLogging`  | `Disable-Spoor<Naam>Logging`    | `-ComputerName`                                             | per pc: ComputerName, Status, Message |
 | `GetLoggingStatus`| `Get-Spoor<Naam>LoggingStatus`  | `-ComputerName`                                             | per pc: ComputerName, Items (per instelling: Desired, Current, IsOk), Status, Message |
 | `GetCredentials`  | `Get-Spoor<Naam>Credential`     | `-ComputerName`                                             | per pc: ComputerName, Credential, Status, Message |
+| `EnableIsolation` | `Enable-Spoor<Naam>Isolation`   | `-ComputerName`, `-Reason`                                  | per pc: ComputerName, Status, Message, RuleCount, SafetyNetConfirmed |
+| `DisableIsolation`| `Disable-Spoor<Naam>Isolation`  | `-ComputerName`                                             | per pc: ComputerName, Status, Message |
+| `GetIsolationStatus` | `Get-Spoor<Naam>IsolationStatus` | `-ComputerName`                                         | per pc: ComputerName, IsIsolated, IsolatedAtUtc, IsolatedBy, Reason, RuleCount, SafetyTaskPresent, Status, Message |
+
+Bewust **geen** `-Local` bij de isolatie-operaties (in tegenstelling tot bv. `EnableLogging`): de
+beheer-pc zou daarmee zichzelf van het netwerk afsluiten (ook van zichzelf, voor de
+bevestigingsstap hieronder), en dat is sowieso nooit het doel — je isoleert een BESMETTE pc, niet
+de beheer-pc. `Enable-Spoor<Naam>Isolation` test na de wijziging bovendien met een **nieuwe**
+sessie of de doel-pc nog normaal bereikbaar is (zie de omgeving `Workgroup` voor de volledige
+uitleg van dat veiligheidsnet); dat heeft an sich ook geen zin bij `-Local`.
 
 ### Code die op de doel-pc draait, buiten `Client/`
 

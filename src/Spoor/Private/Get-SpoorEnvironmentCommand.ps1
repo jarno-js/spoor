@@ -55,6 +55,9 @@ function Get-SpoorEnvironmentCommand {
         DisableLogging   = @{ Werkwoord = 'Disable'; Ding = 'Logging' }
         GetLoggingStatus = @{ Werkwoord = 'Get'; Ding = 'LoggingStatus' }
         GetCredentials   = @{ Werkwoord = 'Get'; Ding = 'Credential' }
+        EnableIsolation  = @{ Werkwoord = 'Enable'; Ding = 'Isolation' }
+        DisableIsolation = @{ Werkwoord = 'Disable'; Ding = 'Isolation' }
+        GetIsolationStatus = @{ Werkwoord = 'Get'; Ding = 'IsolationStatus' }
     }
 
     if (-not $operatieMapping.Contains($Operation)) {
