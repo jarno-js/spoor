@@ -59,6 +59,15 @@
         $regelNamen[$regel.Id] = "$($regel.Id) $($regel.DisplayName)"
     }
 
+    # Deel 10: per bevinding (via SubjectKey) het VirusTotal-rapport tonen, ook als dat geen
+    # signaal opleverde (bv. 0 detecties): de onderzoeker mag dat gewoon te zien krijgen.
+    $vtRapportPerSleutel = @{}
+    if ($null -ne $analyse.PSObject.Properties['VirusTotal'] -and $null -ne $analyse.VirusTotal) {
+        foreach ($rapport in @($analyse.VirusTotal.Reports)) {
+            $vtRapportPerSleutel["$($rapport.SubjectKey)"] = $rapport
+        }
+    }
+
     # Kritiek staat al bovenaan: zo sorteert Merge-SpoorSignal
     foreach ($bevinding in ($bevindingen | Select-Object -First $maxBevindingen)) {
         $regels = foreach ($id in $bevinding.Rules) {
@@ -80,6 +89,21 @@
             "<li>$(& $codeer "$($signaal.RuleId) (gewicht $($signaal.Weight)): $($signaal.Title). $($signaal.Detail)")</li>"
         }
         '</ul>'
+        $bevindingSleutel = $(if ($null -ne $bevinding.PSObject.Properties['SubjectKey']) { "$($bevinding.SubjectKey)" } else { $null })
+        if ($bevindingSleutel -and $vtRapportPerSleutel.ContainsKey($bevindingSleutel)) {
+            $vtRapport = $vtRapportPerSleutel[$bevindingSleutel]
+            $vtTekst = switch ("$($vtRapport.Status)") {
+                'Gevonden' { "$($vtRapport.Malicious)/$($vtRapport.Malicious + $vtRapport.Suspicious + $vtRapport.Harmless + $vtRapport.Undetected) antivirusprogramma's" }
+                'Onbekend' { 'onbekend bij VirusTotal' }
+                default { 'kon niet opgevraagd worden' }
+            }
+            # Enkel een https-link opnemen als href; de link wordt door Spoor zelf opgebouwd
+            # (https://www.virustotal.com/gui/file/<hash>), maar wordt hier toch nog gecontroleerd
+            # voor het in een href terechtkomt, net als bij de MITRE ATT&CK-links hierboven.
+            $vtLink = "$($vtRapport.Link)"
+            $vtLinkHtml = if ($vtLink -match '^https://') { "<a href=""$(& $codeer $vtLink)"">$(& $codeer $vtLink)</a>" } else { & $codeer $vtLink }
+            "<p>VirusTotal: $(& $codeer $vtTekst) ($vtLinkHtml)</p>"
+        }
         foreach ($advies in $bevinding.Recommendations) {
             "<p>Aanbeveling: $(& $codeer $advies)</p>"
         }
