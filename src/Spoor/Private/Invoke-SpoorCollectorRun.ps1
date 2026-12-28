@@ -33,6 +33,14 @@
     .PARAMETER Local
         Voert de collector uit op deze pc, zonder remoting.
 
+    .PARAMETER MaxDurationSeconds
+        De maximale duur van een REMOTE collector (wordt genegeerd bij -Local). Duurt de
+        collector langer, dan wordt ze afgebroken (Stop-Job) en krijgt de envelop Status
+        'Fout'. OperationTimeout van de sessie alleen is niet genoeg: dat is een idle-timeout
+        per WinRM-bewerking en breekt een collector die wel degelijk nog bezig is niet af (zie
+        Invoke-SpoorComputerCollection, dat hier Collector.TimeoutSeconds of
+        Connection.OperationTimeoutSeconds doorgeeft).
+
     .EXAMPLE
         Invoke-SpoorCollectorRun -Collector $collector -Options $opties -ComputerName 'PC-01' -Session $sessie
 
@@ -77,7 +85,12 @@
         [Parameter()]
         [ValidateNotNullOrEmpty()]
         [string]
-        $RunId = [guid]::NewGuid().ToString()
+        $RunId = [guid]::NewGuid().ToString(),
+
+        [Parameter()]
+        [ValidateRange(1, 86400)]
+        [int]
+        $MaxDurationSeconds = 600
     )
 
     $status = 'OK'
@@ -125,15 +138,19 @@
         $Options = $Options.Clone()
         $Options.ToolPaths = @{}
 
-        if ($Local) {
-            $opdracht = $Collector.ScriptBlock
-            $parameters = @{ Options = $Options }
-        } else {
-            # Invoke-Command stuurt de TEKST van het scriptblock naar de doel-pc, waar Windows
-            # PowerShell 5.1 hem uitvoert. De doel-pc heeft Spoor dus niet nodig. De opties
-            # reizen mee als eerste argument en komen daar in $Options terecht.
-            $opdracht = 'Invoke-Command'
-            $parameters = @{ Session = $Session; ScriptBlock = $Collector.ScriptBlock; ArgumentList = $Options }
+        # Verwerkt één object uit de uitvoer (lokaal of van Receive-Job): fouten apart tellen,
+        # en de eigenschappen die remoting aan elk object plakt eraf (geen sporen van de doel-pc).
+        $voortgangId = 2
+        function Add-SpoorCollectorRunOutput {
+            param($Item)
+            if ($Item -is [System.Management.Automation.ErrorRecord]) {
+                $fouten.Add($Item.Exception.Message)
+            } elseif ($null -ne $Item) {
+                foreach ($eigenschap in @('PSComputerName', 'RunspaceId', 'PSShowComputerName')) {
+                    $Item.PSObject.Properties.Remove($eigenschap)
+                }
+                $data.Add($Item)
+            }
         }
 
         try {
@@ -155,24 +172,53 @@
                 }
             }
 
-            # 2>&1 voegt de foutstroom bij de uitvoer. Zo blijft wat al verzameld was bewaard
-            # als er onderweg iets misgaat; met -ErrorAction Stop zou alles verloren zijn.
-            & $opdracht @parameters -ErrorAction Continue 2>&1 | ForEach-Object {
-                if ($_ -is [System.Management.Automation.ErrorRecord]) {
-                    $fouten.Add($_.Exception.Message)
-                } elseif ($null -ne $_) {
-                    # Remoting plakt deze eigenschappen aan elk object. Het zijn geen sporen van
-                    # de doel-pc, dus horen ze niet in het bewijs.
-                    foreach ($eigenschap in @('PSComputerName', 'RunspaceId', 'PSShowComputerName')) {
-                        $_.PSObject.Properties.Remove($eigenschap)
+            if ($Local) {
+                # 2>&1 voegt de foutstroom bij de uitvoer. Zo blijft wat al verzameld was bewaard
+                # als er onderweg iets misgaat; met -ErrorAction Stop zou alles verloren zijn.
+                & $Collector.ScriptBlock -Options $Options -ErrorAction Continue 2>&1 | ForEach-Object { Add-SpoorCollectorRunOutput -Item $_ }
+            } else {
+                # Invoke-Command stuurt de TEKST van het scriptblock naar de doel-pc, waar Windows
+                # PowerShell 5.1 hem uitvoert. De doel-pc heeft Spoor dus niet nodig. De opties
+                # reizen mee als eerste argument en komen daar in $Options terecht.
+                #
+                # -AsJob in plaats van rechtstreeks aanroepen: OperationTimeout van de sessie is
+                # een IDLE-timeout per WinRM-bewerking en breekt een collector die nog bezig is
+                # NIET af (zie Fix 4: een collector liep hier 994 s terwijl OperationTimeout 600 s
+                # was). Met -AsJob kunnen we zelf de verstreken tijd bijhouden en de job na
+                # $MaxDurationSeconds forceren te stoppen met Stop-Job.
+                $taak = Invoke-Command -Session $Session -ScriptBlock $Collector.ScriptBlock -ArgumentList $Options -AsJob
+                $stopwatchWachten = [System.Diagnostics.Stopwatch]::StartNew()
+                $tijdOverschreden = $false
+                try {
+                    while ($taak.State -in @('NotStarted', 'Running')) {
+                        $verstreken = [int]$stopwatchWachten.Elapsed.TotalSeconds
+                        if ($verstreken -ge $MaxDurationSeconds) {
+                            $tijdOverschreden = $true
+                            break
+                        }
+                        Write-Progress -Id $voortgangId -ParentId 1 -Activity "$($Collector.Name) op $ComputerName" `
+                            -Status "Bezig: $verstreken van $MaxDurationSeconds s verstreken" `
+                            -PercentComplete ([Math]::Min(100, [int](100 * $verstreken / $MaxDurationSeconds)))
+                        Start-Sleep -Milliseconds 200
                     }
-                    $data.Add($_)
+
+                    if ($tijdOverschreden) {
+                        Stop-Job -Job $taak
+                        $fouten.Add("De collector $($Collector.Name) overschreed de maximale duur van $MaxDurationSeconds s op $ComputerName en is afgebroken. Wat al verzameld was, is bewaard.")
+                    }
+
+                    Receive-Job -Job $taak -ErrorAction Continue 2>&1 | ForEach-Object { Add-SpoorCollectorRunOutput -Item $_ }
+                } finally {
+                    Remove-Job -Job $taak -Force -ErrorAction SilentlyContinue
+                    Write-Progress -Id $voortgangId -ParentId 1 -Activity "$($Collector.Name) op $ComputerName" -Completed
                 }
             }
         } catch {
             $fouten.Add($_.Exception.Message)
         } finally {
-            # In finally: ook als de collector crasht of de gebruiker Ctrl+C drukt
+            # In finally: ook als de collector crasht, de tijd overschrijdt of de gebruiker
+            # Ctrl+C drukt. Zo blijft de tijdelijke toolmap op de doel-pc nooit achter, ook niet
+            # na een afgebroken collector.
             if ($toolMap) {
                 Remove-SpoorRemoteTool -Session $Session -Path $toolMap -ComputerName $ComputerName
             }

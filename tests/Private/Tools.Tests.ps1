@@ -29,7 +29,8 @@ Describe 'Invoke-SpoorCollectorRun met tools' {
         }
         Mock -ModuleName Spoor -CommandName Send-SpoorTool -MockWith { 'D:\Temp\Spoor-run1' }
         Mock -ModuleName Spoor -CommandName Remove-SpoorRemoteTool
-        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith { & $ScriptBlock -Options $ArgumentList[0] }
+        # -AsJob (Fix 4): Receive-Job/Stop-Job/Remove-Job werken enkel op een ECHTE job
+        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith { Start-ThreadJob -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList }
     }
 
     It 'geeft lokaal het pad in de map met tools door en kopieert niets' {

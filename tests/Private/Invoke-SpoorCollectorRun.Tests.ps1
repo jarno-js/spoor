@@ -66,8 +66,12 @@ Describe 'Invoke-SpoorCollectorRun' {
     }
 
     It 'stuurt het scriptblock en de opties via de sessie, en verwijdert de remoting-eigenschappen' {
+        # -AsJob: de echte Invoke-Command geeft een Job terug; Receive-Job/Stop-Job/Remove-Job
+        # werken enkel op een ECHTE job, dus de mock maakt er hier zelf een (Start-ThreadJob: sneller dan Start-Job, en voldoende echt voor Receive-Job/Stop-Job/Remove-Job).
         Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith {
-            [PSCustomObject]@{ Waarde = 1; PSComputerName = 'PC-01'; RunspaceId = [guid]::Empty; PSShowComputerName = $true }
+            Start-ThreadJob -ScriptBlock {
+                [PSCustomObject]@{ Waarde = 1; PSComputerName = 'PC-01'; RunspaceId = [guid]::Empty; PSShowComputerName = $true }
+            }
         }
         $collector = New-NepCollector '1'
         $envelop = Invoke-Run @{ Collector = $collector; Options = @{ A = 42 }; Session = $script:NepSessie }
@@ -83,6 +87,32 @@ Describe 'Invoke-SpoorCollectorRun' {
         $envelop = Invoke-Run @{ Collector = (New-NepCollector '1'); Session = $script:NepSessie }
         $envelop.Status | Should -Be 'Fout'
         $envelop.Message | Should -Match 'verbinding verbroken'
+    }
+
+    It 'breekt een REMOTE collector af die de maximale duur overschrijdt, maar bewaart wat al verzameld was' {
+        # OperationTimeout van de sessie breekt een trage collector niet af (idle-timeout, zie
+        # Fix 4); Invoke-SpoorCollectorRun moet dat zelf doen via -AsJob en Stop-Job.
+        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith {
+            Start-ThreadJob -ScriptBlock {
+                [PSCustomObject]@{ Waarde = 1 }
+                Start-Sleep -Seconds 30
+                [PSCustomObject]@{ Waarde = 'nooit bereikt' }
+            }
+        }
+        $envelop = Invoke-Run @{ Collector = (New-NepCollector '1'); Session = $script:NepSessie; MaxDurationSeconds = 1 }
+        $envelop.Status | Should -Be 'Fout'
+        $envelop.Message | Should -Match 'maximale duur van 1 s'
+        $envelop.Data.Count | Should -Be 1
+        $envelop.Data[0].Waarde | Should -Be 1
+    }
+
+    It 'voert een snelle REMOTE collector gewoon uit binnen de maximale duur' {
+        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith {
+            Start-ThreadJob -ScriptBlock { [PSCustomObject]@{ Waarde = 1 } }
+        }
+        $envelop = Invoke-Run @{ Collector = (New-NepCollector '1'); Session = $script:NepSessie; MaxDurationSeconds = 30 }
+        $envelop.Status | Should -Be 'OK'
+        $envelop.Data[0].Waarde | Should -Be 1
     }
 }
 

@@ -85,6 +85,8 @@ Describe 'Get-SpoorCollector' {
         @{ Reden = 'RequiresAdmin geen bool'; Wijziging = @{ RequiresAdmin = "'nee'" }; Melding = 'RequiresAdmin' }
         @{ Reden = 'lege ReportProperties'; Wijziging = @{ ReportProperties = '@()' }; Melding = 'ReportProperties' }
         @{ Reden = 'ReportMaxRows nul'; Wijziging = @{ ReportMaxRows = '0' }; Melding = 'ReportMaxRows' }
+        @{ Reden = 'TimeoutSeconds nul'; Wijziging = @{ TimeoutSeconds = '0' }; Melding = 'TimeoutSeconds' }
+        @{ Reden = 'TimeoutSeconds geen getal'; Wijziging = @{ TimeoutSeconds = "'lang'" }; Melding = 'TimeoutSeconds' }
         @{ Reden = 'tool met een pad'; Wijziging = @{ RequiredTools = "@('..\kwaad.exe')" }; Melding = 'RequiredTools' }
         @{ Reden = 'SkipToolsWhen geen hashtable'; Wijziging = @{ SkipToolsWhen = "'x'" }; Melding = 'SkipToolsWhen' }
         @{ Reden = 'lege BaselineKeyProperty'; Wijziging = @{ BaselineKeyProperty = "''" }; Melding = 'BaselineKeyProperty' }
@@ -124,6 +126,14 @@ Describe 'Get-SpoorCollector' {
         $alfa.BaselineCompareProperties -join ',' | Should -Be 'A,B'
         $beta.RequiredTools.Count | Should -Be 0
         $beta.BaselineKeyProperty | Should -BeNullOrEmpty
+    }
+
+    It 'neemt TimeoutSeconds over als die er is, en geeft anders $null (Connection.OperationTimeoutSeconds geldt dan)' {
+        New-TestCollector -Map $script:Map -Naam 'Alfa' -Wijziging @{ TimeoutSeconds = '900' }
+        New-TestCollector -Map $script:Map -Naam 'Beta' -Wijziging @{ Id = "'C2'" }
+        $alfa, $beta = Invoke-Loader
+        $alfa.TimeoutSeconds | Should -Be 900
+        $beta.TimeoutSeconds | Should -BeNullOrEmpty
     }
 
     It 'geeft enkel de autostarts en accounts een baseline, en vergelijkt geen vanzelf wijzigende tijdstippen' {

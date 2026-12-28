@@ -47,8 +47,10 @@ Describe 'Invoke-SpoorCollection' {
                 if ($ComputerName -in $global:SpoorTestDodePc) { Write-Error "$ComputerName is niet bereikbaar." } else { $global:SpoorTestSessie }
             }
         } -ParameterFilter { $Operation -eq 'NewSession' }
-        # "Remote" uitvoeren betekent hier: gewoon lokaal het meegestuurde scriptblock draaien
-        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith { & $ScriptBlock -Options $ArgumentList[0] }
+        # "Remote" uitvoeren betekent hier: het meegestuurde scriptblock draaien via
+        # Start-ThreadJob, zodat Invoke-SpoorCollectorRun's -AsJob (Fix 4) een ECHTE job krijgt
+        # (Receive-Job/Stop-Job/Remove-Job werken enkel op een echte job)
+        Mock -ModuleName Spoor -CommandName Invoke-Command -MockWith { Start-ThreadJob -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList }
         Mock -ModuleName Spoor -CommandName Remove-PSSession
     }
 

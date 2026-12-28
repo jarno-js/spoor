@@ -100,7 +100,17 @@
             }
             Write-Progress @voortgang
 
-            $envelop = Invoke-SpoorCollectorRun -Collector $item -Options (Get-SpoorCollectorOption -Collector $item -Config $Config) @doel
+            # Eigen TimeoutSeconds van de collector (Collector.psd1) gaat voor; anders geldt
+            # Connection.OperationTimeoutSeconds uit de configuratie, en anders 600 s.
+            $maxDuurSeconden = 600
+            if ($Config.Contains('Connection') -and $Config.Connection.Contains('OperationTimeoutSeconds')) {
+                $maxDuurSeconden = $Config.Connection.OperationTimeoutSeconds
+            }
+            if ($item.PSObject.Properties['TimeoutSeconds'] -and $item.TimeoutSeconds) {
+                $maxDuurSeconden = $item.TimeoutSeconds
+            }
+
+            $envelop = Invoke-SpoorCollectorRun -Collector $item -Options (Get-SpoorCollectorOption -Collector $item -Config $Config) -MaxDurationSeconds $maxDuurSeconden @doel
 
             # Meteen wegschrijven en niet pas op het einde: valt de verbinding of de beheer-pc
             # uit, dan is het al verzamelde bewijs veilig.

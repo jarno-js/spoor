@@ -82,6 +82,9 @@
     if ($Definition.Contains('ReportMaxRows') -and ($Definition.ReportMaxRows -isnot [int] -or $Definition.ReportMaxRows -lt 1)) {
         $fouten.Add('ReportMaxRows moet een geheel getal van minstens 1 zijn.')
     }
+    if ($Definition.Contains('TimeoutSeconds') -and ($Definition.TimeoutSeconds -isnot [int] -or $Definition.TimeoutSeconds -lt 1)) {
+        $fouten.Add('TimeoutSeconds moet een geheel getal van minstens 1 zijn.')
+    }
 
     # Enkel een bestandsnaam: met '..\iets.exe' zou een collector een programma van buiten de
     # map met gecontroleerde tools kunnen laten kopiëren en uitvoeren

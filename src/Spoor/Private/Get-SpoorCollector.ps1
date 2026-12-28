@@ -77,6 +77,9 @@
                 BaselineKeyProperty       = $null
                 BaselineCompareProperties = @()
                 BaselineSourceProperty    = $null
+                # $null = geen eigen maximale duur; dan geldt Connection.OperationTimeoutSeconds
+                # uit de configuratie (zie Invoke-SpoorComputerCollection).
+                TimeoutSeconds            = $null
             }
             foreach ($veld in @($optioneel.Keys)) {
                 if ($metadata.Contains($veld)) {
@@ -101,6 +104,7 @@
                     BaselineKeyProperty       = $optioneel.BaselineKeyProperty
                     BaselineCompareProperties = @($optioneel.BaselineCompareProperties)
                     BaselineSourceProperty    = $optioneel.BaselineSourceProperty
+                    TimeoutSeconds            = $optioneel.TimeoutSeconds
                     # Van tekst naar scriptblock, en niet dot-sourcen: het script mag hier nog
                     # niet uitgevoerd worden. Invoke-Command stuurt later de tekst van dit
                     # scriptblock naar de doel-pc, waar het bestand zelf niet bestaat.
