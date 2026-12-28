@@ -346,6 +346,38 @@ overgeslagen (zichtbaar in het rapport, met de reden); de rest van de analyse ga
 Resultaten komen in `<Output.Path>\Cache\virustotal.json` (hash -> resultaat), zodat hetzelfde
 bestand niet telkens opnieuw opgevraagd wordt.
 
+## Een pc in quarantaine zetten
+
+**Waarschuwing:** dit sluit de doel-pc écht af van het netwerk (enkel de beheer-pc blijft erbij
+kunnen). Gebruik dit enkel op een pc waarvan je redelijk zeker bent dat hij besmet is, en nooit
+op de beheer-pc zelf.
+
+```powershell
+Invoke-SpoorContainment -ComputerName 'PC-01' -Isolate -Reason 'Verdachte C2-verbinding'
+
+Get-SpoorContainmentStatus -ComputerName 'PC-01'
+Undo-SpoorContainment -ComputerName 'PC-01'
+```
+
+Spoor zet op de doel-pc firewall-**blokkeerregels** (groep 'Spoor Isolatie', inkomend én
+uitgaand) die al het verkeer tegenhouden behalve van/naar het IP-adres van de beheer-pc, en alle
+IPv6-verkeer. Bewust geen blokkeerregels (en niet enkel de standaardactie van de firewall
+wijzigen): in Windows Firewall wint een blokkeerregel altijd van een toestaanregel, dus enkel een
+EXPLICIETE regel kan bestaande, al jarenlang opgebouwde toestaanregels overstemmen. DHCP
+(UDP 67/68) blijft toegelaten (`Containment.AllowDhcp`), anders verliest de geïsoleerde pc na
+verloop van tijd haar eigen IP-adres en daarmee alsnog haar bereikbaarheid.
+
+**Veiligheidsnet:** vóór de wijziging maakt de doel-pc een eenmalige geplande taak (als SYSTEM)
+die de isolatie na `Containment.ConfirmSeconds` (standaard 120 s) automatisch terugdraait. Spoor
+test nadien, via een NIEUWE sessie, of de pc nog normaal bereikbaar is: lukt dat, dan wordt die
+taak verwijderd (bevestigd); lukt dat niet, dan herstelt de doel-pc zichzelf, en toont
+`Invoke-SpoorContainment` Status `Teruggedraaid`. Zo kan een fout in de regels (bv. een verkeerd
+IP-adres voor de beheer-pc) een doel-pc nooit blijvend onbereikbaar maken.
+
+`Invoke-SpoorContainment`/`Undo-SpoorContainment` schrijven een registratie weg in
+`<Output.Path>\Containment\<PC>.json` en voegen, als er al een verzamelrun van die pc bestaat,
+een regel toe aan de bewijsketen (`custody.jsonl`) van de meest recente run.
+
 ## Bewijs verzegelen en controleren
 `Invoke-SpoorCollection` maakt na het verzamelen automatisch een rapport en verzegelt daarna
 de run. Met `-NoPackage` gebeurt dat niet; het kan later nog met de hand:
@@ -405,6 +437,9 @@ testen bracht deze beperkingen aan het licht die (nog) niet opgelost zijn:
   de uitgever nog vertrouwd is (bij Microsoft/VirusTotal); de eerste keer op een doel-pc kan dat
   merkbaar lang duren (en vereist internettoegang op die pc). Nadien is dat sneller, vermoedelijk
   door caching aan de kant van Autoruns zelf.
+- **Quarantaine (deel 11) is nog niet getest op een echte VM.** De firewall-/geplande-taak-
+  cmdlets zijn in de tests volledig gemockt; de echte test (met een tweede pc die PC-01 wel/niet
+  meer kan bereiken) moet nog op VirtualBox-VM's gebeuren.
 - **Windows 11 Pro is nog niet getest.** Deel 2 t/m 7 zijn enkel getest op Windows 11 Home-VM's.
   Test-SpoorClientPrerequisite herkent Pro al wel (Edition), maar het volledige traject is er
   nog niet mee doorlopen.
@@ -421,3 +456,4 @@ Deel 7 – regelsysteem, allowlist, R1, R2: klaar (branch deel-7).
 Deel 8 – Events, logging, R3: klaar (branch deel-8).
 Deel 9 – parallel, C5, R4: klaar (branch deel-9).
 Deel 10 – VirusTotal: klaar (branch deel-10).
+Deel 11 – quarantaine: klaar (branch deel-11).
