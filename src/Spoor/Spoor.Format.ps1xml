@@ -210,5 +210,61 @@
                 </TableRowEntries>
             </TableControl>
         </View>
+
+        <View>
+            <!-- Invoke-/Undo-SpoorContainment (deel 11) -->
+            <Name>Spoor.ContainmentResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.ContainmentResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>RuleCount</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label><Width>50</Width></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>RuleCount</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+
+        <View>
+            <!-- Get-SpoorContainmentStatus (deel 11) -->
+            <Name>Spoor.ContainmentStatusResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.ContainmentStatusResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>IsIsolated</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>IsolatedAtUtc</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>IsolatedBy</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label><Width>40</Width></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>IsIsolated</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>IsolatedAtUtc</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>IsolatedBy</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
     </ViewDefinitions>
 </Configuration>

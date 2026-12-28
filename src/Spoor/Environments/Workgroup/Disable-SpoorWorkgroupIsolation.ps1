@@ -1,4 +1,4 @@
-function Disable-SpoorWorkgroupIsolation {
+﻿function Disable-SpoorWorkgroupIsolation {
     <#
     .SYNOPSIS
         Draait Enable-SpoorWorkgroupIsolation exact terug.

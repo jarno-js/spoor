@@ -1,4 +1,4 @@
-function Enable-SpoorWorkgroupIsolation {
+﻿function Enable-SpoorWorkgroupIsolation {
     <#
     .SYNOPSIS
         Isoleert een doel-pc van het netwerk: enkel de beheer-pc blijft erbij kunnen.

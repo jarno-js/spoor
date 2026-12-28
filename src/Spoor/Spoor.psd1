@@ -15,11 +15,13 @@
         'Disable-SpoorLogging',
         'Enable-SpoorLogging',
         'Get-SpoorConfig',
+        'Get-SpoorContainmentStatus',
         'Get-SpoorLoggingStatus',
         'Get-SpoorVirusTotalReport',
         'Install-SpoorTool',
         'Invoke-SpoorAnalysis',
         'Invoke-SpoorCollection',
+        'Invoke-SpoorContainment',
         'New-SpoorBaseline',
         'New-SpoorClientPackage',
         'New-SpoorEvidencePackage',
@@ -30,6 +32,7 @@
         'Test-SpoorConfig',
         'Test-SpoorConnection',
         'Test-SpoorEvidencePackage',
+        'Undo-SpoorContainment',
         'Unregister-SpoorClient'
     )
     CmdletsToExport       = @()

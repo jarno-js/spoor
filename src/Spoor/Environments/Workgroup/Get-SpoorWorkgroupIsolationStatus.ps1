@@ -1,4 +1,4 @@
-function Get-SpoorWorkgroupIsolationStatus {
+﻿function Get-SpoorWorkgroupIsolationStatus {
     <#
     .SYNOPSIS
         Leest of een doel-pc geïsoleerd is, sinds wanneer, door wie en of het veiligheidsnet

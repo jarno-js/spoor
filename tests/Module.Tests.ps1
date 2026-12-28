@@ -2,7 +2,7 @@ BeforeAll {
     $script:ManifestPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psd1'
     $script:ModulePath = Join-Path -Path $PSScriptRoot -ChildPath '..\src\Spoor\Spoor.psm1'
     $script:SrcPath = Join-Path -Path $PSScriptRoot -ChildPath '..\src'
-    $script:VerwachteFuncties = @('Compare-SpoorBaseline', 'Disable-SpoorLogging', 'Enable-SpoorLogging', 'Get-SpoorLoggingStatus', 'Get-SpoorVirusTotalReport', 'Install-SpoorTool', 'New-SpoorBaseline', 'Set-SpoorBaseline', 'New-SpoorEvidencePackage', 'New-SpoorReport', 'Test-SpoorEvidencePackage', 'Get-SpoorConfig', 'Invoke-SpoorAnalysis', 'Invoke-SpoorCollection', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Unregister-SpoorClient')
+    $script:VerwachteFuncties = @('Compare-SpoorBaseline', 'Disable-SpoorLogging', 'Enable-SpoorLogging', 'Get-SpoorContainmentStatus', 'Get-SpoorLoggingStatus', 'Get-SpoorVirusTotalReport', 'Install-SpoorTool', 'Invoke-SpoorContainment', 'New-SpoorBaseline', 'Set-SpoorBaseline', 'New-SpoorEvidencePackage', 'New-SpoorReport', 'Test-SpoorEvidencePackage', 'Get-SpoorConfig', 'Invoke-SpoorAnalysis', 'Invoke-SpoorCollection', 'New-SpoorClientPackage', 'New-SpoorSession', 'Register-SpoorClient', 'Test-SpoorConfig', 'Test-SpoorConnection', 'Undo-SpoorContainment', 'Unregister-SpoorClient')
 
     Import-Module -Name $script:ModulePath -Force
 }
@@ -65,7 +65,7 @@ Describe 'Spoor.Format.ps1xml (Fix 8: geen dubbele weergave)' {
     }
 
     It 'registreert een tabel-/lijstweergave voor elk type dat een publieke functie teruggeeft' -ForEach @(
-        'Spoor.ConnectionResult', 'Spoor.RegistrationResult', 'Spoor.CollectionRunResult', 'Spoor.CollectionResult', 'Spoor.BaselineResult'
+        'Spoor.ConnectionResult', 'Spoor.RegistrationResult', 'Spoor.CollectionRunResult', 'Spoor.CollectionResult', 'Spoor.BaselineResult', 'Spoor.ContainmentResult', 'Spoor.ContainmentStatusResult'
     ) {
         @(Get-FormatData -TypeName $_).Count | Should -Be 1
     }

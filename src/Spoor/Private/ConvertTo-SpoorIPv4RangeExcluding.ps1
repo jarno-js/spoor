@@ -1,4 +1,4 @@
-function ConvertTo-SpoorIPv4RangeExcluding {
+﻿function ConvertTo-SpoorIPv4RangeExcluding {
     <#
     .SYNOPSIS
         Zet "alle IPv4-adressen BEHALVE X" om naar één of twee aaneengesloten bereiken.
