@@ -45,10 +45,20 @@ param(
 
     [Parameter()]
     [string]
-    $SettingsPath = (Join-Path -Path $PSScriptRoot -ChildPath 'client-settings.psd1')
+    # GEEN $PSScriptRoot als standaardwaarde in dit param()-blok: in Windows PowerShell
+    # 5.1 is $PSScriptRoot op het moment dat param()-standaardwaarden bepaald worden nog
+    # leeg als het script via "powershell.exe -File" gestart wordt (bv. vanaf een andere
+    # werkmap). Join-Path krijgt dan een lege Path en gooit een fout. De echte standaard
+    # wordt daarom hieronder, in de BODY van het script, bepaald (daar is $PSScriptRoot wel
+    # altijd gevuld).
+    $SettingsPath
 )
 
 Set-StrictMode -Version Latest
+
+if (-not $SettingsPath) {
+    $SettingsPath = Join-Path -Path $PSScriptRoot -ChildPath 'client-settings.psd1'
+}
 
 . (Join-Path -Path $PSScriptRoot -ChildPath 'SpoorClient.Functions.ps1')
 
