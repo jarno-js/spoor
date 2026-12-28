@@ -123,6 +123,17 @@ Describe 'C2 en C3 echt uitvoeren in PowerShell 7 (administrator)' -Tag 'Integra
         $logs.LogName | Sort-Object | Should -Be @('Security', 'System')
         @($envelop.Data | Where-Object RecordType -EQ 'CollectionSummary').Count | Should -Be 1
     }
+
+    It 'C5 geeft echte netwerkverbindingen terug, gekoppeld aan een proces' {
+        $envelop = Invoke-Lokaal -Naam 'Network'
+        $envelop.Message | Should -BeNullOrEmpty
+        $envelop.Status | Should -Be 'OK'
+        $envelop.Data.Count | Should -BeGreaterThan 0
+        # Op een gewone ontwikkel-pc luistert er altijd wel iets (minstens de eigen WinRM-poort
+        # tijdens deze testrun, of een andere Windows-dienst)
+        @($envelop.Data | Where-Object Direction -EQ 'Listen').Count | Should -BeGreaterThan 0
+        @($envelop.Data | Where-Object { $_.ProcessName }).Count | Should -BeGreaterThan 0
+    }
 }
 
 # New-PSSession -UseWindowsPowerShell opent een echte PSSession naar een lokaal powershell.exe
@@ -172,6 +183,13 @@ Describe 'Collectors echt uitvoeren via een sessie in Windows PowerShell 5.1' -T
         $envelop.Status | Should -Be 'OK'
         @($envelop.Data | Where-Object RecordType -EQ 'AuditStatus').Count | Should -BeGreaterThan 0
         @($envelop.Data | Where-Object RecordType -EQ 'LogInfo').Count | Should -Be 2
+    }
+
+    It 'C5, vanuit 5.1' -Skip:(-not $script:IsAdmin) {
+        $envelop = Invoke-ViaSessie -Naam 'Network'
+        $envelop.Status | Should -Be 'OK'
+        $envelop.Data.Count | Should -BeGreaterThan 0
+        @($envelop.Data | Where-Object { $_.ProcessName }).Count | Should -BeGreaterThan 0
     }
 
     It 'C6 geeft systeemgegevens terug, vanuit 5.1, met een klokafwijking van bijna nul' {
