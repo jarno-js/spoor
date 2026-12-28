@@ -110,6 +110,19 @@ Describe 'C2 en C3 echt uitvoeren in PowerShell 7 (administrator)' -Tag 'Integra
     It 'C3' {
         Test-AccountData -Envelop (Invoke-Lokaal -Naam 'Accounts')
     }
+
+    It 'C4 leest events, audit-status en loggegevens, zonder iets te wijzigen (enkel lezen)' {
+        $envelop = Invoke-Lokaal -Naam 'Events'
+        $envelop.Message | Should -BeNullOrEmpty
+        $envelop.Status | Should -Be 'OK'
+        # Op een gewone ontwikkel-pc is er zeker minstens één AuditStatus- en twee
+        # LogInfo-records (Security, System); of er ook Event-records zijn hangt af van wat
+        # er de laatste 7 dagen echt gebeurd is, dus dat testen we hier niet verplicht.
+        @($envelop.Data | Where-Object RecordType -EQ 'AuditStatus').Count | Should -BeGreaterThan 0
+        $logs = @($envelop.Data | Where-Object RecordType -EQ 'LogInfo')
+        $logs.LogName | Sort-Object | Should -Be @('Security', 'System')
+        @($envelop.Data | Where-Object RecordType -EQ 'CollectionSummary').Count | Should -Be 1
+    }
 }
 
 # New-PSSession -UseWindowsPowerShell opent een echte PSSession naar een lokaal powershell.exe
@@ -152,6 +165,13 @@ Describe 'Collectors echt uitvoeren via een sessie in Windows PowerShell 5.1' -T
 
     It 'C3, vanuit 5.1' -Skip:(-not $script:IsAdmin) {
         Test-AccountData -Envelop (Invoke-ViaSessie -Naam 'Accounts')
+    }
+
+    It 'C4, vanuit 5.1' -Skip:(-not $script:IsAdmin) {
+        $envelop = Invoke-ViaSessie -Naam 'Events'
+        $envelop.Status | Should -Be 'OK'
+        @($envelop.Data | Where-Object RecordType -EQ 'AuditStatus').Count | Should -BeGreaterThan 0
+        @($envelop.Data | Where-Object RecordType -EQ 'LogInfo').Count | Should -Be 2
     }
 
     It 'C6 geeft systeemgegevens terug, vanuit 5.1, met een klokafwijking van bijna nul' {
