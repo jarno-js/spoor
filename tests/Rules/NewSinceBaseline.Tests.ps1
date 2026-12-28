@@ -10,18 +10,30 @@
         }
     }
     function New-Autostart {
-        param([string]$Pad = 'C:\App\A.exe', [string]$Categorie = 'Logon')
-        @{ Category = $Categorie; Entry = 'App'; Location = 'HKLM\Run'; LaunchString = 'a.exe'; ImagePath = $Pad; LastModified = $null }
+        param([string]$Pad = 'C:\App\A.exe', [string]$Categorie = 'Logon', [string]$LaunchString = 'a.exe', [string]$SignatureStatus, [string]$Signer)
+        @{ Category = $Categorie; Entry = 'App'; Location = 'HKLM\Run'; LaunchString = $LaunchString; ImagePath = $Pad; LastModified = $null; SignatureStatus = $SignatureStatus; Signer = $Signer }
     }
     function New-Lid {
         param([string]$GroepSid)
         @{ RecordType = 'GroupMember'; GroupName = 'Beheerders'; GroupSid = $GroepSid; MemberName = 'PC\boef'; MemberSid = 'S-1-5-21-1-2-3-1005' }
     }
+    # Zelf een verschil opbouwen (in plaats van New-Verschil, die Before en After dezelfde
+    # referentie geeft): nodig om Before en After VERSCHILLENDE velden te geven (Fix 6).
+    function New-AutostartVerschil {
+        param([hashtable]$Voor, [hashtable]$Na, [string]$GewijzigdeEigenschap = 'ImagePath')
+        $voorObject = [PSCustomObject]$Voor
+        $naObject = [PSCustomObject]$Na
+        [PSCustomObject]@{
+            CollectorId   = 'C2'; CollectorName = 'Autostarts'; ChangeType = 'Gewijzigd'; Key = 'de-sleutel'
+            Changes       = @([PSCustomObject]@{ Property = $GewijzigdeEigenschap; Before = $Voor[$GewijzigdeEigenschap]; After = $Na[$GewijzigdeEigenschap] })
+            Before        = $voorObject; After = $naObject
+        }
+    }
     function Invoke-Regel {
-        param([object[]]$Diff)
+        param([object[]]$Diff, [string[]]$TrustedPublishers = @())
         Set-StrictMode -Version Latest
         $opties = (Import-PowerShellDataFile -Path (Join-Path -Path $script:Map -ChildPath 'Rule.psd1')).DefaultOptions
-        & (Join-Path -Path $script:Map -ChildPath 'Evaluate.ps1') -Context @{ ComputerName = 'PC-01'; Collectors = @{}; BaselineDiff = $Diff; Options = $opties; TrustedPublishers = @() }
+        & (Join-Path -Path $script:Map -ChildPath 'Evaluate.ps1') -Context @{ ComputerName = 'PC-01'; Collectors = @{}; BaselineDiff = $Diff; Options = $opties; TrustedPublishers = $TrustedPublishers }
     }
 }
 
@@ -76,5 +88,37 @@ Describe 'Regel R2 NewSinceBaseline' {
 
     It 'geeft niets terug zonder verschillen' {
         Invoke-Regel @() | Should -BeNullOrEmpty
+    }
+
+    It 'geeft TrustedUpdateWeight (0) als voor en na geldig ondertekend zijn door dezelfde vertrouwde uitgever en de argumenten gelijk bleven' {
+        $voor = New-Autostart -Pad 'C:\Program Files\Windows Defender\MpDefenderCoreService.exe' -LaunchString '"C:\Program Files\Windows Defender\MpDefenderCoreService.exe"' -SignatureStatus 'Valid' -Signer 'CN=Microsoft Windows, O=Microsoft Corporation'
+        $na = New-Autostart -Pad 'C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MpDefenderCoreService.exe' -LaunchString '"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MpDefenderCoreService.exe"' -SignatureStatus 'Valid' -Signer 'CN=Microsoft Windows, O=Microsoft Corporation'
+        $signaal = Invoke-Regel @(New-AutostartVerschil -Voor $voor -Na $na) -TrustedPublishers @('Microsoft Corporation')
+        $signaal.Weight | Should -Be 0
+        $signaal.Title | Should -Match 'waarschijnlijk een update'
+        $signaal.Detail | Should -Match 'Microsoft Corporation'
+    }
+
+    It 'geeft het volle ChangedAutostartWeight als de argumenten ook veranderden, ook al zijn beide kanten vertrouwd' {
+        $voor = New-Autostart -LaunchString '"C:\App\A.exe" -oud' -SignatureStatus 'Valid' -Signer 'CN=Microsoft Windows, O=Microsoft Corporation'
+        $na = New-Autostart -Pad 'C:\App\B.exe' -LaunchString '"C:\App\B.exe" -nieuw' -SignatureStatus 'Valid' -Signer 'CN=Microsoft Windows, O=Microsoft Corporation'
+        (Invoke-Regel @(New-AutostartVerschil -Voor $voor -Na $na) -TrustedPublishers @('Microsoft Corporation')).Weight | Should -Be 3
+    }
+
+    It 'geeft het volle ChangedAutostartWeight als enkel het nieuwe bestand (niet het oude) vertrouwd ondertekend is' {
+        $voor = New-Autostart -SignatureStatus 'NotVerified'
+        $na = New-Autostart -Pad 'C:\App\B.exe' -SignatureStatus 'Valid' -Signer 'CN=Microsoft Windows, O=Microsoft Corporation'
+        (Invoke-Regel @(New-AutostartVerschil -Voor $voor -Na $na) -TrustedPublishers @('Microsoft Corporation')).Weight | Should -Be 3
+    }
+
+    It 'geeft TrustedNewWeight (1) aan een nieuwe autostart van een vertrouwde uitgever' {
+        $signaal = Invoke-Regel (New-Verschil 'Autostarts' 'Nieuw' (New-Autostart -SignatureStatus 'Valid' -Signer 'CN=Microsoft Windows, O=Microsoft Corporation')) -TrustedPublishers @('Microsoft Corporation')
+        $signaal.Weight | Should -Be 1
+        $signaal.Title | Should -Match 'vertrouwde uitgever'
+    }
+
+    It 'geeft het volle NewAutostartWeight aan een nieuwe autostart van een onbekende uitgever, ook al is ze ondertekend' {
+        $signaal = Invoke-Regel (New-Verschil 'Autostarts' 'Nieuw' (New-Autostart -SignatureStatus 'Valid' -Signer 'CN=Onbekend')) -TrustedPublishers @('Microsoft Corporation')
+        $signaal.Weight | Should -Be 2
     }
 }
