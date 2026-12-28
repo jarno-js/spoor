@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Eigen tabelweergave voor de objecten die de publieke functies teruggeven (zie Fix 8).
+
+    WAAROM dit bestand? PowerShell toont een teruggegeven object ALTIJD automatisch als de
+    aanroeper er niets mee doet (geen toewijzing, geen pipe) — dat kan een functie zelf niet
+    uitzetten. Riep een functie voordien ZELF al Write-Information aan met een opgemaakte
+    tabel, dan toonde PowerShell bij zo'n kale aanroep het resultaat TWEE keer: die tabel, en
+    daarna nog een automatische (vaak lelijke) lijst van het teruggegeven object zelf.
+
+    De oplossing is de PowerShell-manier: gegevens en weergave scheiden. De functies geven
+    enkel objecten terug (met een PSTypeName, zie bv. Test-SpoorConnection.ps1) en roepen zelf
+    niets meer aan om iets te "tonen". Dit bestand zegt PowerShell HOE zo'n type er oogt als het
+    (al dan niet per ongeluk) getoond wordt: één tabel, altijd dezelfde, of je het resultaat nu
+    vastlegt in een variabele, doorgeeft aan Format-Table, of gewoon kaal aanroept.
+-->
+<Configuration>
+    <ViewDefinitions>
+        <View>
+            <Name>Spoor.ConnectionResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.ConnectionResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>PortOpen</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>SessionOk</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>IsAdmin</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>PortOpen</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>SessionOk</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>IsAdmin</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+
+        <View>
+            <Name>Spoor.RegistrationResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.RegistrationResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label><Width>60</Width></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+
+        <View>
+            <Name>Spoor.CollectionRunResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.CollectionRunResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Collector</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>ItemCount</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>DurationMs</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Message</Label><Width>40</Width></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Collector</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>ItemCount</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>DurationMs</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Message</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+
+        <View>
+            <!-- Een lijst, geen tabel: dit is altijd EEN object (de samenvatting van de hele
+                 run), geen rij per pc. De grote, geneste velden (Results, BaselineChanges,
+                 Findings) blijven wel gewoon bereikbaar als eigenschap; ze komen hier niet in
+                 de standaardweergave, want elk apart uitgeschreven zou de samenvatting
+                 onleesbaar maken. -->
+            <Name>Spoor.CollectionResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.CollectionResult</TypeName>
+            </ViewSelectedBy>
+            <ListControl>
+                <ListEntries>
+                    <ListEntry>
+                        <ListItems>
+                            <ListItem><PropertyName>RunId</PropertyName></ListItem>
+                            <ListItem><PropertyName>Path</PropertyName></ListItem>
+                            <ListItem><PropertyName>StartedAt</PropertyName></ListItem>
+                            <ListItem><PropertyName>EndedAt</PropertyName></ListItem>
+                            <ListItem><PropertyName>ReportPath</PropertyName></ListItem>
+                            <ListItem><PropertyName>ManifestSha256</PropertyName></ListItem>
+                            <ListItem><PropertyName>ZipPath</PropertyName></ListItem>
+                            <ListItem>
+                                <Label>Results</Label>
+                                <ScriptBlock>"$($_.Results.Count) (zie .Results)"</ScriptBlock>
+                            </ListItem>
+                            <ListItem>
+                                <Label>BaselineChanges</Label>
+                                <ScriptBlock>"$($_.BaselineChanges.Count) (zie .BaselineChanges)"</ScriptBlock>
+                            </ListItem>
+                            <ListItem>
+                                <Label>Findings</Label>
+                                <ScriptBlock>"$($_.Findings.Count) (zie .Findings)"</ScriptBlock>
+                            </ListItem>
+                        </ListItems>
+                    </ListEntry>
+                </ListEntries>
+            </ListControl>
+        </View>
+
+        <View>
+            <Name>Spoor.BaselineResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.BaselineResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>ComputerName</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>RunId</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>CreatedAtUtc</Label></TableColumnHeader>
+                    <TableColumnHeader><Label>Collectors</Label></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>RunId</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>CreatedAtUtc</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Collectors</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+    </ViewDefinitions>
+</Configuration>

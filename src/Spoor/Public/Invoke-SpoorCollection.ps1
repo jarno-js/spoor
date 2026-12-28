@@ -6,8 +6,11 @@
     .DESCRIPTION
         Voert de gekozen collectors uit op elke pc, het meest vluchtige spoor eerst, en bewaart
         de resultaten als JSON in '<Output.Path>\Collections\<datum-tijd>_<run>\<PC>\'. Een pc die
-        niet bereikbaar is of een collector die faalt, houdt de rest niet tegen. Toont op het
-        einde een overzichtstabel.
+        niet bereikbaar is of een collector die faalt, houdt de rest niet tegen. Geeft één
+        samenvattend object terug (type 'Spoor.CollectionResult'); Results daarin krijgt het
+        type 'Spoor.CollectionRunResult' (zie Spoor.Format.ps1xml): een kale aanroep toont
+        daardoor een nette samenvatting, zonder dat deze functie zelf eerst een tabel moet
+        tonen (zie Fix 8).
 
         Deze functie kent geen enkele collector bij naam: welke er bestaan, komt van
         Get-SpoorCollector (zie Collectors/README.md).
@@ -154,10 +157,12 @@
     }
     Write-Progress -Id 0 -Activity 'Spoor verzamelt sporen' -Completed
 
-    $resultaten |
-        Format-Table -Property ComputerName, Collector, Status, ItemCount, DurationMs, Message -AutoSize -Wrap |
-        Out-String |
-        Write-Information
+    # 'Spoor.CollectionRunResult' (zie Spoor.Format.ps1xml): een kale aanroep van deze functie
+    # toont daardoor enkel de samenvatting hieronder (Spoor.CollectionResult), en $run.Results
+    # zelf als een nette tabel, zonder dat deze functie zelf eerst een tabel moet tonen (Fix 8).
+    foreach ($resultaat in $resultaten) {
+        $resultaat.PSObject.TypeNames.Insert(0, 'Spoor.CollectionRunResult')
+    }
     Write-SpoorLog -Message "Verzamelen klaar. Resultaten: $runMap" -Level Info -Component 'Collection'
 
     # Voor het rapport en het verzegelen: zo staat de vergelijking in het rapport, en is later te
@@ -217,7 +222,7 @@
         }
     }
 
-    [PSCustomObject]@{
+    $run = [PSCustomObject]@{
         RunId           = $runId
         Path            = $runMap
         StartedAt       = $gestart.ToString('o')
@@ -229,4 +234,6 @@
         BaselineChanges = $verschillen.ToArray()
         Findings        = $bevindingen.ToArray()
     }
+    $run.PSObject.TypeNames.Insert(0, 'Spoor.CollectionResult')
+    $run
 }

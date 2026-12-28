@@ -32,6 +32,12 @@
     VariablesToExport     = @()
     AliasesToExport       = @()
 
+    # Eigen tabelweergave voor de teruggegeven objecten (zie Spoor.Format.ps1xml en Fix 8):
+    # gegevens (de functie geeft enkel objecten terug) en weergave (dit bestand zegt hoe zo'n
+    # object getoond wordt) zijn zo gescheiden, in plaats van dat een functie zelf al een tabel
+    # naar het scherm schrijft EN de objecten teruggeeft (dat toonde het resultaat tweemaal).
+    FormatsToProcess      = @('Spoor.Format.ps1xml')
+
     PrivateData           = @{
         PSData = @{
             Tags = @('IncidentResponse', 'Security', 'Forensics')

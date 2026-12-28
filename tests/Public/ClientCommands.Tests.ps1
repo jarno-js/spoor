@@ -62,6 +62,7 @@ Describe 'Publieke functies voor registratie en verbinding' {
 
         $resultaat.Count | Should -Be 2
         $resultaat[0].Status | Should -Be 'Geregistreerd'
+        $resultaat[0].PSObject.TypeNames | Should -Contain 'Spoor.RegistrationResult'
         Should -Invoke -ModuleName Spoor -CommandName Initialize-SpoorLog -ParameterFilter { $Level -eq 'Debug' -and $Path -like '*Logs' }
     }
 
@@ -90,11 +91,15 @@ Describe 'Publieke functies voor registratie en verbinding' {
         $global:SpoorTestAanroepen[0].Parameters.ComputerName.Count | Should -Be 2
     }
 
-    It 'Test-SpoorConnection toont een tabel en geeft de objecten terug' {
-        (Test-SpoorConnection).Status | Should -Be 'OK'
+    It 'Test-SpoorConnection geeft getypeerde objecten terug, zonder zelf iets te tonen (Fix 8)' {
+        $resultaat = Test-SpoorConnection
+        $resultaat.Status | Should -Be 'OK'
+        $resultaat.PSObject.TypeNames | Should -Contain 'Spoor.ConnectionResult'
         $global:SpoorTestAanroepen.Operatie | Should -Be 'TestConnection'
         # Zonder -ComputerName beslist de omgeving zelf: alle pc's uit de configuratie
         $global:SpoorTestAanroepen[0].Parameters.ContainsKey('ComputerName') | Should -Be $false
-        Should -Invoke -ModuleName Spoor -CommandName Write-Information -Times 1 -Exactly
+        # Geen dubbele weergave: de functie schrijft zelf niets meer naar het scherm, de
+        # tabelweergave komt van Spoor.Format.ps1xml zodra het resultaat getoond wordt
+        Should -Invoke -ModuleName Spoor -CommandName Write-Information -Times 0
     }
 }

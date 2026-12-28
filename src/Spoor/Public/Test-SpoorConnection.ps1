@@ -5,8 +5,10 @@
 
     .DESCRIPTION
         Generieke, omgeving-onafhankelijke functie: zoekt via Get-SpoorEnvironmentCommand de
-        functie van de geconfigureerde omgeving op, toont een overzichtstabel en geeft de
-        volledige resultaten als objecten terug.
+        functie van de geconfigureerde omgeving op en geeft de resultaten terug. Elk resultaat
+        krijgt het type 'Spoor.ConnectionResult' (zie Spoor.Format.ps1xml): een kale aanroep
+        toont daardoor een nette tabel, zonder dat deze functie zelf iets naar het scherm moet
+        schrijven (en dus zonder dat het resultaat TWEE keer getoond wordt, zie Fix 8).
 
     .PARAMETER ConfigPath
         Optioneel pad naar het configuratiebestand. Zie Get-SpoorConfig voor de zoekvolgorde.
@@ -37,8 +39,6 @@
         $ComputerName
     )
 
-    $InformationPreference = 'Continue'
-
     $config = Get-SpoorConfig -Path $ConfigPath
     Initialize-SpoorLog -Path $config.Logging.Path -Level $config.Logging.Level -RetentionDays $config.Logging.RetentionDays
     $environmentCommand = Get-SpoorEnvironmentCommand -Environment $config.Environment -Operation 'TestConnection'
@@ -48,11 +48,8 @@
         $parameters.ComputerName = $ComputerName
     }
     $resultaten = & $environmentCommand @parameters
-
-    $resultaten |
-        Format-Table -Property ComputerName, Status, PortOpen, SessionOk, IsAdmin, Message -AutoSize -Wrap |
-        Out-String |
-        Write-Information
-
+    foreach ($resultaat in @($resultaten)) {
+        $resultaat.PSObject.TypeNames.Insert(0, 'Spoor.ConnectionResult')
+    }
     $resultaten
 }

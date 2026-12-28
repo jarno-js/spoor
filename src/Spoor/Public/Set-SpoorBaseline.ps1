@@ -103,6 +103,10 @@
         }
         $baseline | ConvertTo-Json | Set-Content -LiteralPath $pad -Encoding utf8 -Confirm:$false -ErrorAction Stop
         Write-SpoorLog -Message "Baseline van $naam ingesteld ($($gelukt -join ', ')). SHA-256 van het manifest: $manifestHash. Noteer die hash ook apart." -Level Info -ComputerName $naam -Component 'Baseline'
+        # 'Spoor.BaselineResult' (zie Spoor.Format.ps1xml): zo tonen New-SpoorBaseline (dat dit
+        # resultaat ongewijzigd doorgeeft) en deze functie zelf een nette tabel bij een kale
+        # aanroep (Fix 8).
+        $baseline.PSObject.TypeNames.Insert(0, 'Spoor.BaselineResult')
         $baseline
     }
 }

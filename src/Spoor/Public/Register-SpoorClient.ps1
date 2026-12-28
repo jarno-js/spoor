@@ -7,7 +7,9 @@
         Generieke, omgeving-onafhankelijke functie. Haalt de configuratie op, zoekt via
         Get-SpoorEnvironmentCommand de functies van de geconfigureerde omgeving op en voert na
         elkaar uit: de kluis klaarmaken, de pc's registreren en de verbinding testen met de
-        pc's die geregistreerd zijn. Toont een overzichtstabel.
+        pc's die geregistreerd zijn. Elk resultaat krijgt het type 'Spoor.RegistrationResult'
+        (zie Spoor.Format.ps1xml): een kale aanroep toont daardoor een nette tabel, zonder dat
+        deze functie zelf iets naar het scherm moet schrijven (zie Fix 8).
 
     .PARAMETER ConfigPath
         Optioneel pad naar het configuratiebestand. Zie Get-SpoorConfig voor de zoekvolgorde.
@@ -85,15 +87,15 @@
         $parameters.ComputerName = $ComputerName
     }
     $resultaten = & $registratieCommand @parameters
-
-    if (@($resultaten).Count -gt 0) {
-        $resultaten | Format-Table -Property ComputerName, Status, Message -AutoSize -Wrap | Out-String | Write-Information
+    foreach ($resultaat in @($resultaten)) {
+        $resultaat.PSObject.TypeNames.Insert(0, 'Spoor.RegistrationResult')
     }
 
     $geregistreerd = @($resultaten | Where-Object { $_.Status -eq 'Geregistreerd' } | ForEach-Object { $_.ComputerName })
     if ($geregistreerd.Count -gt 0 -and -not $SkipConnectionTest) {
-        # Test-SpoorConnection toont zelf een tabel; hier geven we enkel de registraties terug,
-        # zodat de uitvoer van deze functie altijd uit één soort objecten bestaat.
+        # Enkel uitvoeren (de verbinding loggen/testen); de uitvoer van DEZE functie bestaat
+        # bewust uit één soort objecten (Spoor.RegistrationResult), niet uit een mix met
+        # Test-SpoorConnection's eigen resultaten.
         Test-SpoorConnection -ConfigPath $ConfigPath -ComputerName $geregistreerd | Out-Null
     }
 

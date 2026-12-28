@@ -50,3 +50,32 @@ Describe 'PSScriptAnalyzer' {
         $resultaten | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Spoor.Format.ps1xml (Fix 8: geen dubbele weergave)' {
+    # De andere tests laden Spoor.psm1 rechtstreeks: FormatsToProcess geldt enkel bij het
+    # importeren van het MANIFEST, zoals een echte gebruiker dat doet.
+    BeforeAll {
+        Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+        Import-Module -Name $script:ManifestPath -Force -ErrorAction Stop
+    }
+
+    AfterAll {
+        Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+        Import-Module -Name $script:ModulePath -Force
+    }
+
+    It 'registreert een tabel-/lijstweergave voor elk type dat een publieke functie teruggeeft' -ForEach @(
+        'Spoor.ConnectionResult', 'Spoor.RegistrationResult', 'Spoor.CollectionRunResult', 'Spoor.CollectionResult', 'Spoor.BaselineResult'
+    ) {
+        @(Get-FormatData -TypeName $_).Count | Should -Be 1
+    }
+
+    It 'toont Spoor.ConnectionResult als ÉÉN tabel (niet ook nog als lijst) bij een kale weergave' {
+        $fake = [PSCustomObject]@{ ComputerName = 'PC-01'; Status = 'OK'; PortOpen = $true; SessionOk = $true; IsAdmin = $true; Message = '' }
+        $fake.PSObject.TypeNames.Insert(0, 'Spoor.ConnectionResult')
+        $uitvoer = $fake | Out-String
+        $uitvoer | Should -Match 'ComputerName\s+Status\s+PortOpen'
+        # Een lijstweergave zou "ComputerName : PC-01" tonen; die mag hier niet bij staan
+        $uitvoer | Should -Not -Match 'ComputerName\s*:'
+    }
+}
