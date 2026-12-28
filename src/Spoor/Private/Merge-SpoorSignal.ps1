@@ -97,7 +97,13 @@
             SubjectKey      = $eerste.SubjectKey
             Subject         = $onderwerp
             Rules           = $regelIds
-            MitreAttack     = @($signalen.MitreAttack | Sort-Object -Unique)
+            # Niet $signalen.MitreAttack (dotted-array-member access): onder Set-StrictMode
+            # -Version Latest geeft dat een "property cannot be found"-fout zodra ALLE signalen
+            # in de groep een LEGE MitreAttack-lijst hebben (bv. enkel VT-signalen, die geen
+            # ATT&CK-techniek hebben) - een eigenaardigheid van PowerShell's strict mode bij het
+            # samenvouwen van lege verzamelingen. ForEach-Object leest elk signaal apart en heeft
+            # dat probleem niet.
+            MitreAttack     = @($signalen | ForEach-Object { $_.MitreAttack } | Sort-Object -Unique)
             Signals         = $signalen
             Recommendations = @($Rule | Where-Object { $_.Id -in $regelIds } | ForEach-Object { $_.Recommendation })
         }

@@ -197,3 +197,77 @@ Describe 'Invoke-SpoorAnalysis' {
         $html.IndexOf('Risiconiveau') | Should -BeLessThan $html.IndexOf('Verschillen met de baseline')
     }
 }
+
+Describe 'Invoke-SpoorAnalysis - VirusTotal (deel 10)' {
+    BeforeEach {
+        $global:SpoorTestConfig = New-SpoorTestConfig -OutputPath (Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString()))
+        $global:SpoorTestConfig.Rules = @{ Enabled = @('UserPathExecutable') }
+        $global:SpoorTestConfig.VirusTotal = @{ Enabled = $true; ApiKeyEnvVar = 'SPOOR_VT_APIKEY_ANALYSE' }
+        Mock -ModuleName Spoor -CommandName Get-SpoorConfig -MockWith { $global:SpoorTestConfig }
+        Mock -ModuleName Spoor -CommandName Write-Information
+        Mock -ModuleName Spoor -CommandName Write-Warning
+    }
+
+    AfterEach {
+        Remove-Variable -Name SpoorTestConfig -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'combineert R1 met een kwaadaardig VirusTotal-resultaat tot Kritiek' {
+        Mock -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport -MockWith {
+            @([PSCustomObject]@{ Sha256 = $Sha256[0]; Status = 'Gevonden'; Malicious = 10; Suspicious = 0; Harmless = 50; Undetected = 10; MeaningfulName = 'updater.exe'; FirstSeen = $null; Link = 'https://www.virustotal.com/gui/file/x'; FromCache = $false; CheckedAtUtc = (Get-Date).ToString('o') })
+        }
+        $run = New-AnalyseRun
+        $bevinding = @(Invoke-SpoorAnalysis -RunPath $run)
+        $bevinding.Count | Should -Be 1
+        $bevinding[0].Severity | Should -Be 'Kritiek'
+        $bevinding[0].Rules -join ',' | Should -Be 'R1,VT'
+
+        $analyse = Read-Analyse -Map $run
+        $analyse.VirusTotal.Status | Should -Be 'OK'
+        $analyse.VirusTotal.Requested | Should -Be 1
+        ($analyse.RuleResults | Where-Object Id -eq 'VT').DisplayName | Should -Be 'VirusTotal'
+    }
+
+    It 'geeft geen VT-signaal bij 0 detecties, maar toont het resultaat in het rapport' {
+        Mock -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport -MockWith {
+            @([PSCustomObject]@{ Sha256 = $Sha256[0]; Status = 'Gevonden'; Malicious = 0; Suspicious = 0; Harmless = 68; Undetected = 2; MeaningfulName = 'updater.exe'; FirstSeen = $null; Link = 'https://www.virustotal.com/gui/file/x'; FromCache = $false; CheckedAtUtc = (Get-Date).ToString('o') })
+        }
+        $run = New-AnalyseRun
+        $bevinding = @(Invoke-SpoorAnalysis -RunPath $run)
+        $bevinding.Count | Should -Be 1
+        $bevinding[0].Severity | Should -Be 'Waarschuwing'
+        $bevinding[0].Rules -join ',' | Should -Be 'R1'
+
+        $html = Get-Content -LiteralPath (New-SpoorReport -Path $run).FullName -Raw
+        $html | Should -Match 'VirusTotal: 0/70'
+    }
+
+    It 'slaat de controle over met -NoVirusTotal, en de analyse gaat gewoon door' {
+        Mock -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run -NoVirusTotal | Out-Null
+        Should -Invoke -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport -Times 0 -Exactly
+        $analyse = Read-Analyse -Map $run
+        $analyse.VirusTotal.Status | Should -Be 'Overgeslagen'
+        ($analyse.RuleResults | Where-Object Id -eq 'VT').Reason | Should -Match 'NoVirusTotal'
+    }
+
+    It 'laat de analyse gewoon doorgaan als VirusTotal mislukt (bv. geen API-sleutel)' {
+        Mock -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport -MockWith { throw "Spoor: geen VirusTotal-API-sleutel gevonden. Zet de omgevingsvariabele 'SPOOR_VT_APIKEY_ANALYSE'." }
+        $run = New-AnalyseRun
+        { Invoke-SpoorAnalysis -RunPath $run } | Should -Not -Throw
+        $analyse = Read-Analyse -Map $run
+        $analyse.VirusTotal.Status | Should -Be 'Overgeslagen'
+        $analyse.VirusTotal.Reason | Should -Match 'API-sleutel'
+    }
+
+    It 'verandert niets als VirusTotal niet in de configuratie staat (bestaande configuraties blijven werken)' {
+        $global:SpoorTestConfig.Remove('VirusTotal')
+        Mock -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run | Out-Null
+        Should -Invoke -ModuleName Spoor -CommandName Request-SpoorVirusTotalReport -Times 0 -Exactly
+        $analyse = Read-Analyse -Map $run
+        ($analyse.RuleResults | Where-Object Id -eq 'VT') | Should -BeNullOrEmpty
+    }
+}

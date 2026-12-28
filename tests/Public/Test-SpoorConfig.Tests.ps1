@@ -327,6 +327,39 @@ Describe 'Test-SpoorConfig - Environment.psd1' {
             $fouten | Should -Match "sleutel 'Kritiek' niet"
             $fouten | Should -Match 'TrustedPublishers moet een lijst'
         }
+
+        It 'keurt een geldige VirusTotal- en Analysis.VirusTotal-configuratie goed (deel 10)' {
+            $config = New-GeldigeTestConfig
+            $config.VirusTotal = @{ Enabled = $true; ApiKeyEnvVar = 'SPOOR_VT_APIKEY'; RequestsPerMinute = 4; DailyLimit = 500; CacheDays = 7; NotFoundCacheDays = 1; TimeoutSeconds = 20 }
+            $config.Analysis = @{ CriticalMinRules = 2; WarningMinWeight = 1; VirusTotal = @{ MaliciousThreshold = 3; MaliciousWeight = 5; LowDetectionWeight = 2 } }
+            (Test-SpoorConfig -Config $config).IsValid | Should -Be $true
+        }
+
+        It 'controleert VirusTotal: <Melding>' -ForEach @(
+            @{ Waarde = 'tekst'; Melding = 'VirusTotal moet een hashtable' }
+            @{ Waarde = @{ Enabled = 'ja' }; Melding = 'VirusTotal.Enabled moet' }
+            @{ Waarde = @{ ApiKeyEnvVar = ' ' }; Melding = 'ApiKeyEnvVar mag niet leeg' }
+            @{ Waarde = @{ RequestsPerMinute = 0 }; Melding = 'VirusTotal.RequestsPerMinute \(0\)' }
+            @{ Waarde = @{ DailyLimit = 0 }; Melding = 'VirusTotal.DailyLimit \(0\)' }
+            @{ Waarde = @{ CacheDays = -1 }; Melding = 'VirusTotal.CacheDays \(-1\)' }
+            @{ Waarde = @{ NotFoundCacheDays = 400 }; Melding = 'VirusTotal.NotFoundCacheDays \(400\)' }
+            @{ Waarde = @{ TimeoutSeconds = 0 }; Melding = 'VirusTotal.TimeoutSeconds \(0\)' }
+        ) {
+            $config = New-GeldigeTestConfig
+            $config.VirusTotal = $Waarde
+            (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match $Melding
+        }
+
+        It 'controleert Analysis.VirusTotal: <Melding>' -ForEach @(
+            @{ Waarde = 'tekst'; Melding = 'Analysis.VirusTotal moet een hashtable' }
+            @{ Waarde = @{ Tikfout = 1 }; Melding = "sleutel 'Tikfout' niet" }
+            @{ Waarde = @{ MaliciousWeight = -1 }; Melding = 'Analysis.VirusTotal.MaliciousWeight \(-1\)' }
+            @{ Waarde = @{ MaliciousThreshold = 'drie' }; Melding = 'Analysis.VirusTotal.MaliciousThreshold' }
+        ) {
+            $config = New-GeldigeTestConfig
+            $config.Analysis = @{ CriticalMinRules = 2; WarningMinWeight = 1; VirusTotal = $Waarde }
+            (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match $Melding
+        }
     }
 
     Context 'Regels, allowlist en analyse' {

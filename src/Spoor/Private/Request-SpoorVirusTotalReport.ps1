@@ -141,7 +141,7 @@
             continue
         }
 
-        $tijdstippen = [System.Collections.Generic.List[datetime]]($tijdstippen | Where-Object { ($virtueleNu - $_).TotalSeconds -lt 60 })
+        $tijdstippen = [System.Collections.Generic.List[datetime]]@($tijdstippen | Where-Object { ($virtueleNu - $_).TotalSeconds -lt 60 })
         if ($tijdstippen.Count -ge $requestsPerMinute) {
             $oudste = @($tijdstippen | Sort-Object)[0]
             $wachtSeconden = [int][math]::Ceiling(60 - ($virtueleNu - $oudste).TotalSeconds)
@@ -149,7 +149,7 @@
             Write-SpoorLog -Message "VirusTotal: $($voltooid + 1)/$totaalOpTeVragen, wacht $wachtSeconden s (limiet $requestsPerMinute/min)" -Level Info -Component 'VirusTotal'
             & $SleepCommand $wachtSeconden
             $virtueleNu = $virtueleNu.AddSeconds($wachtSeconden)
-            $tijdstippen = [System.Collections.Generic.List[datetime]]($tijdstippen | Where-Object { ($virtueleNu - $_).TotalSeconds -lt 60 })
+            $tijdstippen = [System.Collections.Generic.List[datetime]]@($tijdstippen | Where-Object { ($virtueleNu - $_).TotalSeconds -lt 60 })
         }
         $tijdstippen.Add($virtueleNu)
 
