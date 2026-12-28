@@ -45,6 +45,7 @@ Het gebruikt geen functies van Spoor en geen netwerk: het beoordeelt enkel wat i
 | `BaselineDiff` | Lijst met verschillen (zie `Compare-SpoorBaseline`), of `$null` als er niet vergeleken is. |
 | `Options` | `DefaultOptions`, samengevoegd met de configuratie. |
 | `TrustedPublishers` | De vertrouwde uitgevers uit de configuratie. |
+| `AllowedPorts` | `Global`/`PerProcess` uit de configuratie (deel 9), of `@{}` als die ontbreekt. |
 
 Wijzig niets in `$Context`: andere regels krijgen dezelfde items.
 
@@ -76,3 +77,4 @@ velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
 | R1 | `UserPathExecutable` | Processes of Autostarts | Programma's in een gebruikersmap zonder handtekening van een vertrouwde uitgever |
 | R2 | `NewSinceBaseline` | Autostarts of Accounts, en een baseline | Nieuwe of omgeleide autostarts, nieuwe accounts en groepsleden |
 | R3 | `EventLogCleared` | Events | Een gewist logboek (sterke aanwijzing dat sporen gewist zijn), en audit-subcategorieën die uitstaan |
+| R4 | `UnusualPort` | Network | Een uitgaande verbinding of luisterende poort die niet in `AllowedPorts` staat |

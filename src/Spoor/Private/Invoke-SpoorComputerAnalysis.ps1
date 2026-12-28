@@ -126,6 +126,8 @@
                     BaselineDiff      = $verschillen
                     Options           = Merge-SpoorOption -Default $regel.DefaultOptions -Section $Config.Rules -Name $regel.Name
                     TrustedPublishers = $uitgevers
+                    # Deel 9: welke poorten als normaal gelden (regel R4, UnusualPort)
+                    AllowedPorts      = $(if ($Config.Contains('AllowedPorts') -and $null -ne $Config.AllowedPorts) { $Config.AllowedPorts } else { @{} })
                 }
                 # Eerst alles verzamelen: faalt de regel halverwege, dan telt er niets van mee
                 $gevonden = @(Invoke-SpoorRule -Rule $regel -Context $context)

@@ -17,7 +17,7 @@
     # Welke sporen verzameld worden. Elke naam is een map in src/Spoor/Collectors/ (zie de README daar).
     # De volgorde hier maakt niet uit: Spoor verzamelt altijd het meest vluchtige eerst.
     Collectors     = @{
-        Enabled = @('System', 'Processes', 'Autostarts', 'Accounts', 'Events')
+        Enabled = @('System', 'Processes', 'Network', 'Autostarts', 'Accounts', 'Events')
 
         # Optioneel: instellingen per collector. Enkel wat je hier zet, wijkt af van de standaardwaarden
         # (DefaultOptions in Collector.psd1). Hashes uitzetten maakt het verzamelen bv. sneller.
@@ -28,7 +28,7 @@
 
     # Welke detectieregels ingeschakeld zijn. Elke naam is een map in src/Spoor/Rules/ (zie de README daar).
     Rules          = @{
-        Enabled = @('UserPathExecutable', 'NewSinceBaseline', 'EventLogCleared')
+        Enabled = @('UserPathExecutable', 'NewSinceBaseline', 'EventLogCleared', 'UnusualPort')
 
         # Optioneel: instellingen per regel. Enkel wat je hier zet, wijkt af van DefaultOptions in Rule.psd1.
         Options = @{
