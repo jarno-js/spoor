@@ -110,7 +110,13 @@
                 $maxDuurSeconden = $item.TimeoutSeconds
             }
 
-            $envelop = Invoke-SpoorCollectorRun -Collector $item -Options (Get-SpoorCollectorOption -Collector $item -Config $Config) -MaxDurationSeconds $maxDuurSeconden @doel
+            # SpoorAccountName generiek meegeven (zoals ToolPaths hieronder): enkel de collector
+            # Events gebruikt dit vandaag (om zijn eigen aanmeldingen als 'Spoor-voetafdruk' te
+            # herkennen, zie Fix 7), maar de kern hoeft daarvoor geen collector bij naam te kennen.
+            $collectorOpties = Get-SpoorCollectorOption -Collector $item -Config $Config
+            $collectorOpties.SpoorAccountName = Get-SpoorAccountName -Config $Config
+
+            $envelop = Invoke-SpoorCollectorRun -Collector $item -Options $collectorOpties -MaxDurationSeconds $maxDuurSeconden @doel
 
             # Meteen wegschrijven en niet pas op het einde: valt de verbinding of de beheer-pc
             # uit, dan is het al verzamelde bewijs veilig.
