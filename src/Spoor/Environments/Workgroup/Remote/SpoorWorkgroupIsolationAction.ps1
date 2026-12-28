@@ -21,12 +21,16 @@
 
     WAAROM een veiligheidsnet (de geplande taak)? Een fout in de regels (bv. een verkeerd
     IP-adres voor de beheer-pc) mag een pc op afstand niet ONBEREIKBAAR maken: er is dan geen
-    enkele manier meer om dat van op afstand recht te zetten. Daarom maakt Enable, VOOR de
-    firewall effectief wijzigt, een eenmalige geplande taak (als SYSTEM, dus ook zonder
-    aangemelde gebruiker) die de isolatie na ConfirmSeconds automatisch weer ongedaan maakt.
-    Lukt het de beheer-pc om nadien een NIEUWE sessie te openen (zie Enable-SpoorWorkgroupIsolation),
-    dan annuleert ze die taak (Confirm); lukt dat niet, dan herstelt de doel-pc zichzelf, zonder
-    dat daar nog een opdracht van de beheer-pc voor nodig is.
+    enkele manier meer om dat van op afstand recht te zetten. Daarom maakt Enable EERST het
+    script op schijf en de eenmalige geplande taak (als SYSTEM, dus ook zonder aangemelde
+    gebruiker) aan, en CONTROLEERT dat die taak er ook echt staat, VOOR er ook maar één
+    firewallregel gemaakt wordt: zonder bevestigd veiligheidsnet wordt er niets geïsoleerd. Gaat
+    het daarna, bij het maken van de regels zelf, toch nog mis, dan draait Enable de isolatie
+    METEEN zelf terug (Disable) in plaats van een halve, onbeschermde isolatie te laten staan.
+    De taak draait de isolatie na ConfirmSeconds automatisch terug; lukt het de beheer-pc om
+    nadien een NIEUWE sessie te openen (zie Enable-SpoorWorkgroupIsolation), dan annuleert ze die
+    taak (Confirm); lukt dat niet, dan herstelt de doel-pc zichzelf, zonder dat daar nog een
+    opdracht van de beheer-pc voor nodig is.
 
     WAAROM blijft DHCP toegelaten (AllowDhcp)? Zonder een geldige DHCP-lease verliest de
     geïsoleerde pc na verloop van tijd haar eigen IP-adres, en daarmee ALSNOG haar
@@ -179,34 +183,11 @@ function Enable-SpoorIsolationResult {
 
     Backup-SpoorIsolationStateIfNeeded -ManagementHostIPv4 $ManagementHostIPv4 -Examiner $Examiner -Reason $Reason
 
-    # ALTIJD opnieuw aanzetten: een aanvaller kan de firewall intussen uitgezet hebben, en een
-    # uitgeschakelde firewall negeert ALLE regels hieronder.
-    Set-NetFirewallProfile -Profile $firewallProfielen -Enabled True
-
-    # Idempotent: eerst een eventuele vorige (onvolledige of verouderde) groep verwijderen.
-    Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-
-    $remoteAdressen = @($BlockedIPv4Ranges) + '::/0'
-    foreach ($spec in (Get-SpoorIsolationFirewallRuleSpec -AllowDhcp $AllowDhcp)) {
-        $regelParameters = @{
-            Name          = $spec.Name
-            DisplayName   = $spec.Name
-            Group         = $firewallGroep
-            Direction     = $spec.Direction
-            Protocol      = $spec.Protocol
-            RemoteAddress = $remoteAdressen
-            Action        = 'Block'
-            Profile       = 'Any'
-            Enabled       = 'True'
-        }
-        if ($spec.ContainsKey('LocalPort')) {
-            $regelParameters.LocalPort = $spec.LocalPort
-        }
-        New-NetFirewallRule @regelParameters | Out-Null
-    }
-
-    # Het script op schijf zetten (voor de geplande taak hieronder) en de taak zelf: zie de WHY
-    # over het veiligheidsnet bovenaan dit bestand.
+    # VEILIGHEIDSNET EERST, VOOR er ook maar één firewallregel gemaakt wordt: zie de WHY
+    # bovenaan dit bestand. Loopt het mislukken van de regels hieronder zelf mis (bv. een
+    # tussentijdse fout), dan staat er anders een halve isolatie zonder dat er ooit een taak was
+    # om die automatisch terug te draaien. Daarom: eerst het script op schijf, dan de taak
+    # REGISTREREN ÉN CONTROLEREN (Get-ScheduledTask), en pas daarna de firewall wijzigen.
     if (-not (Test-Path -Path $spoorIsolationMap)) {
         New-Item -ItemType Directory -Path $spoorIsolationMap -Force | Out-Null
     }
@@ -217,6 +198,48 @@ function Enable-SpoorIsolationResult {
     $taakTrigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddSeconds($ConfirmSeconds))
     $taakPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     Register-ScheduledTask -TaskName $taakNaam -Action $taakActie -Trigger $taakTrigger -Principal $taakPrincipal -Description 'Spoor: draait een netwerkisolatie automatisch terug als die niet tijdig bevestigd wordt (zie Invoke-SpoorContainment).' -Force | Out-Null
+
+    if ($null -eq (Get-ScheduledTask -TaskName $taakNaam -ErrorAction SilentlyContinue)) {
+        # Geen enkele firewallregel gemaakt: zonder bevestigd veiligheidsnet is isoleren te
+        # riskant (geen automatisch herstel meer mogelijk bij een fout in de regels).
+        throw "Spoor: de veiligheidsnet-taak '$taakNaam' kon niet aangemaakt/geverifieerd worden. De isolatie wordt NIET toegepast: er is geen enkele firewallregel gemaakt."
+    }
+
+    try {
+        # ALTIJD opnieuw aanzetten: een aanvaller kan de firewall intussen uitgezet hebben, en
+        # een uitgeschakelde firewall negeert ALLE regels hieronder.
+        Set-NetFirewallProfile -Profile $firewallProfielen -Enabled True
+
+        # Idempotent: eerst een eventuele vorige (onvolledige of verouderde) groep verwijderen.
+        Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+
+        $remoteAdressen = @($BlockedIPv4Ranges) + '::/0'
+        foreach ($spec in (Get-SpoorIsolationFirewallRuleSpec -AllowDhcp $AllowDhcp)) {
+            $regelParameters = @{
+                Name          = $spec.Name
+                DisplayName   = $spec.Name
+                Group         = $firewallGroep
+                Direction     = $spec.Direction
+                Protocol      = $spec.Protocol
+                RemoteAddress = $remoteAdressen
+                Action        = 'Block'
+                Profile       = 'Any'
+                Enabled       = 'True'
+            }
+            if ($spec.ContainsKey('LocalPort')) {
+                $regelParameters.LocalPort = $spec.LocalPort
+            }
+            New-NetFirewallRule @regelParameters | Out-Null
+        }
+    } catch {
+        # Terugdraaien in plaats van een halve isolatie laten staan: het veiligheidsnet zou dit
+        # toch pas na ConfirmSeconds opruimen, en een halve set blokkeerregels (sommige protocollen
+        # wel, andere nog niet geblokkeerd) is een onduidelijke, onbedoelde tussentoestand.
+        # Disable-SpoorIsolationResult zet de profielen terug, verwijdert de (deels aangemaakte)
+        # regelgroep, de taak, het script en de back-up. De oorspronkelijke fout gaat gewoon door.
+        Disable-SpoorIsolationResult | Out-Null
+        throw
+    }
 
     $aantalRegels = @(Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue).Count
 

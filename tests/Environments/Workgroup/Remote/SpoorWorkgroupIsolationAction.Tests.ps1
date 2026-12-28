@@ -224,6 +224,77 @@ Describe 'SpoorWorkgroupIsolationAction' {
             $resultaat = & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x'
             $resultaat.RuleCount | Should -Be 4
         }
+
+        It 'registreert het veiligheidsnet VOOR de eerste firewallregel gemaakt wordt' {
+            # Globaal (niet $script:): Register-ScheduledTask is hier een gemockte STUB-functie
+            # (zie New-SpoorTestStubFunctions), New-NetFirewallRule een gemockte ECHTE cmdlet; die
+            # twee lossen "$script:" niet noodzakelijk op naar dezelfde scope, $global: wel altijd.
+            $global:Volgorde = [System.Collections.Generic.List[string]]::new()
+            Mock -CommandName Register-ScheduledTask -MockWith {
+                param($TaskName, $Action, $Trigger, $Principal, $Description, [switch]$Force)
+                $global:Volgorde.Add('Register-ScheduledTask')
+                $global:ScheduledTasks[$TaskName] = [PSCustomObject]@{ TaskName = $TaskName; Action = $Action }
+            }
+            Mock -CommandName New-NetFirewallRule -MockWith {
+                param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $LocalPort, $Action, $Profile, $Enabled)
+                $global:Volgorde.Add('New-NetFirewallRule')
+                $global:FirewallRules.Add([PSCustomObject]@{
+                        Name = $Name; DisplayName = $DisplayName; Group = $Group; Direction = $Direction; Protocol = $Protocol
+                        RemoteAddress = $RemoteAddress; LocalPort = $LocalPort; Action = $Action
+                    })
+            }
+
+            & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x' | Out-Null
+
+            $global:Volgorde | Should -Contain 'Register-ScheduledTask'
+            $global:Volgorde | Should -Contain 'New-NetFirewallRule'
+            $global:Volgorde.IndexOf('Register-ScheduledTask') | Should -BeLessThan $global:Volgorde.IndexOf('New-NetFirewallRule')
+
+            Remove-Variable -Name Volgorde -Scope Global -ErrorAction SilentlyContinue
+        }
+
+        It 'maakt GEEN ENKELE firewallregel als de veiligheidsnet-taak niet geregistreerd kan worden' {
+            Mock -CommandName Register-ScheduledTask -MockWith { throw 'geplande taak kon niet aangemaakt worden' }
+
+            { & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x' } | Should -Throw
+            $global:FirewallRules.Count | Should -Be 0
+            Should -Invoke -CommandName New-NetFirewallRule -Times 0 -Exactly
+        }
+
+        It 'maakt GEEN ENKELE firewallregel als de taak na het registreren niet terug te vinden is (verificatie)' {
+            Mock -CommandName Get-ScheduledTask -MockWith { $null }
+
+            { & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x' } | Should -Throw -ExpectedMessage '*veiligheidsnet-taak*'
+            $global:FirewallRules.Count | Should -Be 0
+            Should -Invoke -CommandName New-NetFirewallRule -Times 0 -Exactly
+        }
+
+        It 'draait de isolatie zelf terug (Disable) als het maken van de regels halverwege mislukt' {
+            # $global: (niet $script:): zie de WHY bij de vorige test over scope en gemockte
+            # stub- versus echte cmdlets.
+            $global:AantalNieuweRegels = 0
+            Mock -CommandName New-NetFirewallRule -MockWith {
+                param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $LocalPort, $Action, $Profile, $Enabled)
+                $global:AantalNieuweRegels++
+                if ($global:AantalNieuweRegels -eq 2) {
+                    throw 'kon de tweede regel niet aanmaken'
+                }
+                $global:FirewallRules.Add([PSCustomObject]@{
+                        Name = $Name; DisplayName = $DisplayName; Group = $Group; Direction = $Direction; Protocol = $Protocol
+                        RemoteAddress = $RemoteAddress; LocalPort = $LocalPort; Action = $Action
+                    })
+            }
+
+            { & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x' } |
+                Should -Throw -ExpectedMessage '*tweede regel*'
+
+            # Disable-SpoorIsolationResult is effectief uitgevoerd: alles weer terug zoals voor Enable
+            $global:FirewallProfiles.Public.Enabled | Should -Be $false
+            @($global:FirewallRules | Where-Object Group -EQ 'Spoor Isolatie') | Should -BeNullOrEmpty
+            $global:ScheduledTasks.ContainsKey('Spoor Isolatie Veiligheidsnet') | Should -Be $false
+
+            Remove-Variable -Name AantalNieuweRegels -Scope Global -ErrorAction SilentlyContinue
+        }
     }
 
     Context 'Confirm' {
