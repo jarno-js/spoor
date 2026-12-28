@@ -360,6 +360,24 @@ Describe 'Test-SpoorConfig - Environment.psd1' {
             $config.Analysis = @{ CriticalMinRules = 2; WarningMinWeight = 1; VirusTotal = $Waarde }
             (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match $Melding
         }
+
+        It 'keurt een geldige Containment-configuratie goed (deel 11)' {
+            $config = New-GeldigeTestConfig
+            $config.Containment = @{ AllowDhcp = $true; ConfirmSeconds = 120 }
+            (Test-SpoorConfig -Config $config).IsValid | Should -Be $true
+        }
+
+        It 'controleert Containment: <Melding>' -ForEach @(
+            @{ Waarde = 'tekst'; Melding = 'Containment moet een hashtable' }
+            @{ Waarde = @{ Tikfout = 1 }; Melding = "Containment kent de sleutel 'Tikfout' niet" }
+            @{ Waarde = @{ AllowDhcp = 'ja' }; Melding = 'Containment.AllowDhcp moet' }
+            @{ Waarde = @{ ConfirmSeconds = 5 }; Melding = 'Containment.ConfirmSeconds \(5\)' }
+            @{ Waarde = @{ ConfirmSeconds = 9999 }; Melding = 'Containment.ConfirmSeconds \(9999\)' }
+        ) {
+            $config = New-GeldigeTestConfig
+            $config.Containment = $Waarde
+            (Test-SpoorConfig -Config $config).Errors -join ' ' | Should -Match $Melding
+        }
     }
 
     Context 'Regels, allowlist en analyse' {
