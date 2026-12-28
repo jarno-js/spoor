@@ -78,3 +78,9 @@ velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
 | R2 | `NewSinceBaseline` | Autostarts of Accounts, en een baseline | Nieuwe of omgeleide autostarts, nieuwe accounts en groepsleden |
 | R3 | `EventLogCleared` | Events | Een gewist logboek (sterke aanwijzing dat sporen gewist zijn), en audit-subcategorieën die uitstaan |
 | R4 | `UnusualPort` | Network | Een uitgaande verbinding of luisterende poort die niet in `AllowedPorts` staat |
+
+Daarnaast bestaat `RuleId` `VT` (VirusTotal, deel 10): geen map hier, maar een vaste verrijking
+in `Invoke-SpoorComputerAnalysis` (zie `Get-SpoorVirusTotalSignal`) die draait ná alle regels
+hierboven en vóór de allowlist. Ze telt mee als een onafhankelijke regel voor Kritiek (bv. R1 +
+VT over hetzelfde bestand), op voorwaarde dat `VirusTotal.Enabled` in de configuratie op `$true`
+staat. Zie de README voor de volledige uitleg.

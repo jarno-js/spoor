@@ -296,6 +296,56 @@ command-and-control zijn; een niet-toegelaten **luisterende** poort kan een acht
 die iemand zelf opende, en weegt daarom zwaarder. Vul de lijst aan zodra iets legitiems een
 melding geeft, in plaats van de regel uit te schakelen.
 
+### VirusTotal-controle
+
+Naast de eigen regels kan Spoor verdachte bestanden (die al door een regel aangewezen zijn)
+laten controleren bij [VirusTotal](https://www.virustotal.com). Dat gebeurt automatisch bij
+`Invoke-SpoorCollection`/`Invoke-SpoorAnalysis`, als `VirusTotal.Enabled` op `$true` staat:
+
+```powershell
+VirusTotal = @{
+    Enabled           = $true
+    ApiKeyEnvVar      = 'SPOOR_VT_APIKEY'  # naam van de omgevingsvariabele; NOOIT de sleutel zelf hier
+    RequestsPerMinute = 4                  # snelheidslimiet van de gratis API
+    DailyLimit        = 500
+    CacheDays         = 7                  # zolang blijft een GEVONDEN resultaat geldig
+    NotFoundCacheDays = 1                  # zolang blijft een ONBEKEND resultaat geldig
+    TimeoutSeconds    = 20
+}
+```
+
+Maak eerst een (gratis) VirusTotal-account en -API-sleutel, en zet die in een omgevingsvariabele
+(nooit in de configuratie, nooit in Git):
+
+```powershell
+[System.Environment]::SetEnvironmentVariable('SPOOR_VT_APIKEY', '<jouw sleutel>', 'User')
+```
+
+**Enkel de SHA-256-hash van een bestand gaat naar VirusTotal, nooit het bestand zelf.** Een
+geüpload bestand wordt bij VirusTotal zichtbaar voor andere gebruikers van de dienst (een
+privacyrisico voor alles wat niet overduidelijk malware is), en het bewijs van een onderzoek mag
+de beheer-pc sowieso niet verlaten. Een hash verraadt enkel of *exact hetzelfde* bestand al eens
+gezien is; de inhoud zelf blijft lokaal.
+
+Een bestand dat VirusTotal als kwaadaardig herkent, telt als een **onafhankelijke, extra regel**
+(`RuleId` `VT`): is hetzelfde bestand ook al door bv. R1 aangewezen, dan wordt die bevinding
+Kritiek (twee verschillende regels over hetzelfde bestand). Staat VirusTotal het bestand niet,
+dan verschijnt enkel het resultaat in het rapport ("VirusTotal: 0/70"), zonder het bestand
+zwaarder te laten wegen. Is de hash onbekend bij VirusTotal (nooit gezien), dan telt dat zelf ook
+als een (zwak, gewicht 0) onafhankelijk signaal — vreemd genoeg maakt dat een combinatie met een
+andere regel toch Kritiek, net omdat het dan om twee verschillende aanwijzingen gaat.
+
+```powershell
+Invoke-SpoorCollection -NoVirusTotal      # of Invoke-SpoorAnalysis -NoVirusTotal
+Get-SpoorVirusTotalReport -Sha256 '<64 hex-tekens>'   # handmatig, voor één hash
+Get-SpoorVirusTotalReport -Path 'C:\Verdacht\x.exe'   # berekent de hash lokaal, uploadt niets
+```
+
+Zonder sleutel, zonder internet, bij een timeout of bij de daglimiet wordt de controle gewoon
+overgeslagen (zichtbaar in het rapport, met de reden); de rest van de analyse gaat altijd door.
+Resultaten komen in `<Output.Path>\Cache\virustotal.json` (hash -> resultaat), zodat hetzelfde
+bestand niet telkens opnieuw opgevraagd wordt.
+
 ## Bewijs verzegelen en controleren
 `Invoke-SpoorCollection` maakt na het verzamelen automatisch een rapport en verzegelt daarna
 de run. Met `-NoPackage` gebeurt dat niet; het kan later nog met de hand:
@@ -370,3 +420,4 @@ Deel 6 – Autostarts, Accounts, baseline: klaar (branch deel-6).
 Deel 7 – regelsysteem, allowlist, R1, R2: klaar (branch deel-7).
 Deel 8 – Events, logging, R3: klaar (branch deel-8).
 Deel 9 – parallel, C5, R4: klaar (branch deel-9).
+Deel 10 – VirusTotal: klaar (branch deel-10).
