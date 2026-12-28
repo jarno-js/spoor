@@ -17,7 +17,7 @@
     # Welke sporen verzameld worden. Elke naam is een map in src/Spoor/Collectors/ (zie de README daar).
     # De volgorde hier maakt niet uit: Spoor verzamelt altijd het meest vluchtige eerst.
     Collectors     = @{
-        Enabled = @('System', 'Processes', 'Autostarts', 'Accounts')
+        Enabled = @('System', 'Processes', 'Autostarts', 'Accounts', 'Events')
 
         # Optioneel: instellingen per collector. Enkel wat je hier zet, wijkt af van de standaardwaarden
         # (DefaultOptions in Collector.psd1). Hashes uitzetten maakt het verzamelen bv. sneller.
@@ -28,7 +28,7 @@
 
     # Welke detectieregels ingeschakeld zijn. Elke naam is een map in src/Spoor/Rules/ (zie de README daar).
     Rules          = @{
-        Enabled = @('UserPathExecutable', 'NewSinceBaseline')
+        Enabled = @('UserPathExecutable', 'NewSinceBaseline', 'EventLogCleared')
 
         # Optioneel: instellingen per regel. Enkel wat je hier zet, wijkt af van DefaultOptions in Rule.psd1.
         Options = @{
@@ -77,6 +77,25 @@
         Level         = 'Info'              # Minimumniveau dat gelogd wordt: Debug, Verbose, Info, Warning of Error
         Path          = '.\Output\Logs'      # Map voor logbestanden, relatief ten opzichte van dit configbestand
         RetentionDays = 30                   # Aantal dagen dat oude logbestanden bewaard blijven
+
+        # Optioneel: wat Enable-/Disable-/Get-SpoorLogging op elke pc als "gewenst" beschouwt
+        # (zie Environments/README.md en Get-SpoorAuditSetting). Enkel wat je hier zet, wijkt af
+        # van de standaardwaarden; laat deze sleutel gewoon weg om overal de standaardwaarden te
+        # gebruiken. De GUID's zijn de taalonafhankelijke auditpol-subcategorieën (de NAMEN
+        # worden vertaald op een niet-Engelse Windows, de GUID's nooit).
+        Audit = @{
+            Subcategories                       = @(
+                @{ Guid = '{0CCE9215-69AE-11D9-BED3-505054503030}'; Name = 'Logon'; Success = $true; Failure = $true }
+                @{ Guid = '{0CCE9235-69AE-11D9-BED3-505054503030}'; Name = 'User Account Management'; Success = $true; Failure = $true }
+                @{ Guid = '{0CCE9237-69AE-11D9-BED3-505054503030}'; Name = 'Security Group Management'; Success = $true; Failure = $true }
+                @{ Guid = '{0CCE922B-69AE-11D9-BED3-505054503030}'; Name = 'Process Creation'; Success = $true; Failure = $false }
+                @{ Guid = '{0CCE9227-69AE-11D9-BED3-505054503030}'; Name = 'Other Object Access Events'; Success = $true; Failure = $true }
+                @{ Guid = '{0CCE9211-69AE-11D9-BED3-505054503030}'; Name = 'Security System Extension'; Success = $true; Failure = $true }
+            )
+            IncludeCommandLineInProcessCreation = $true   # Volledige opdrachtregel in gebeurtenis 4688
+            EnableScriptBlockLogging             = $true  # Elk uitgevoerd PowerShell-scriptblok loggen (4104)
+            SecurityLogMaxSizeMB                 = 256     # Minimum; Spoor verkleint het logboek NOOIT
+        }
     }
 
     # Waar verzamelde sporen, bewijspakketten en rapporten terechtkomen.

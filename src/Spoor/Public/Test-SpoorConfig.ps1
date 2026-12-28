@@ -148,6 +148,46 @@
                     $fouten.Add("Logging.RetentionDays ($retentie) moet een geheel getal zijn tussen 1 en 365.")
                 }
             }
+
+            # Logging.Audit (optioneel, deel 8): wat Enable-/Disable-/Get-SpoorLogging als
+            # gewenst beschouwt. Enkel de vorm hier controleren; de GUID's zelf zijn niet te
+            # verifiëren zonder auditpol aan te roepen (en dat vereist adminrechten).
+            if ($logging.Contains('Audit') -and $null -ne $logging.Audit) {
+                $audit = $logging.Audit
+                if ($audit -isnot [hashtable]) {
+                    $fouten.Add("Logging.Audit moet een hashtable zijn (@{ ... }).")
+                } else {
+                    if ($audit.Contains('Subcategories')) {
+                        foreach ($subcat in @($audit.Subcategories)) {
+                            if ($subcat -isnot [hashtable]) {
+                                $fouten.Add("Logging.Audit.Subcategories bevat een element dat geen hashtable is (@{ Guid = ...; Name = ...; Success = ...; Failure = ... }).")
+                                continue
+                            }
+                            if (-not $subcat.Contains('Guid') -or "$($subcat.Guid)" -notmatch '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$') {
+                                $fouten.Add("Logging.Audit.Subcategories bevat een Guid ('$($subcat.Guid)') die geen geldige GUID in accolades is, bv. '{0CCE9215-69AE-11D9-BED3-505054503030}'.")
+                            }
+                            foreach ($sleutel in @('Success', 'Failure')) {
+                                if ($subcat.Contains($sleutel) -and $subcat[$sleutel] -isnot [bool]) {
+                                    $fouten.Add("Logging.Audit.Subcategories: '$sleutel' van subcategorie '$($subcat.Name)' moet `$true of `$false zijn.")
+                                }
+                            }
+                        }
+                    }
+
+                    foreach ($sleutel in @('IncludeCommandLineInProcessCreation', 'EnableScriptBlockLogging')) {
+                        if ($audit.Contains($sleutel) -and $audit[$sleutel] -isnot [bool]) {
+                            $fouten.Add("Logging.Audit.$sleutel moet `$true of `$false zijn.")
+                        }
+                    }
+
+                    if ($audit.Contains('SecurityLogMaxSizeMB')) {
+                        $grootte = $audit.SecurityLogMaxSizeMB
+                        if ($grootte -isnot [int] -or $grootte -lt 20 -or $grootte -gt 4096) {
+                            $fouten.Add("Logging.Audit.SecurityLogMaxSizeMB ($grootte) moet een geheel getal zijn tussen 20 en 4096.")
+                        }
+                    }
+                }
+            }
         }
     }
 
