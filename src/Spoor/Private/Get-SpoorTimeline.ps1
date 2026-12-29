@@ -122,7 +122,10 @@
                 continue
             }
             $collectorDef = $collectors | Where-Object { $_.Name -eq $collectorItem.Collector } | Select-Object -First 1
-            if ($null -eq $collectorDef -or @($collectorDef.TimelineProperties).Count -eq 0) {
+            # PSObject.Properties-check (niet rechtstreeks .TimelineProperties): een collector
+            # die (bv. in een test) gemockt is zonder dit veld, mag niet laten crashen onder
+            # Set-StrictMode, enkel gewoon geen tijdlijnregels opleveren.
+            if ($null -eq $collectorDef -or $null -eq $collectorDef.PSObject.Properties['TimelineProperties'] -or @($collectorDef.TimelineProperties).Count -eq 0) {
                 continue
             }
 
@@ -180,7 +183,7 @@
         # die van de doel-pc, dus ook corrigeren); is er geen enkele, dan het analysemoment zelf
         # (dat komt van de beheer-pc, dus zonder correctie).
         foreach ($bevinding in $bevindingen) {
-            $signaalTijden = @($bevinding.Signals | Where-Object { $_.Timestamp } | ForEach-Object { $_.Timestamp } | Sort-Object)
+            $signaalTijden = @($bevinding.Signals | Where-Object { $null -ne $_.PSObject.Properties['Timestamp'] -and $_.Timestamp } | ForEach-Object { $_.Timestamp } | Sort-Object)
             if ($signaalTijden.Count -gt 0) {
                 try {
                     $oorspronkelijk = [datetime]::Parse("$($signaalTijden[0])", $cultuur, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
@@ -191,7 +194,7 @@
             } else {
                 $oorspronkelijk = $null
             }
-            if ($null -eq $oorspronkelijk -and $null -ne $analyse -and $analyse.AnalyzedAtUtc) {
+            if ($null -eq $oorspronkelijk -and $null -ne $analyse -and $null -ne $analyse.PSObject.Properties['AnalyzedAtUtc'] -and $analyse.AnalyzedAtUtc) {
                 $oorspronkelijk = [datetime]::Parse("$($analyse.AnalyzedAtUtc)", $cultuur, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
                 $gecorrigeerd = $oorspronkelijk
             }
