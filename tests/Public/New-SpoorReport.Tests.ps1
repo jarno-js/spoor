@@ -160,5 +160,49 @@ Describe 'New-SpoorReport' {
         It 'meldt dat er niet geanalyseerd is als analysis.json ontbreekt' {
             Get-Rapport -Run (New-SpoorTestRun -Basis $TestDrive) | Should -Match 'Niet geanalyseerd'
         }
+
+        It 'toont alle secties van het rapport' {
+            $html = Get-Rapport -Run $script:MetAnalyse
+            $html | Should -Match '<h2>Samenvatting</h2>'
+            $html | Should -Match '<h2>Bevindingen</h2>'
+            $html | Should -Match '<h2>Verschillen met de baseline</h2>'
+            $html | Should -Match '<h2>Tijdlijn</h2>'
+            $html | Should -Match '<h2>Ruwe gegevens per collector</h2>'
+            $html | Should -Match '<h2>Bewijsketen en integriteit</h2>'
+            $html | Should -Match '<h2>Verzamelen: status per pc</h2>'
+        }
+
+        It 'laat als externe bron enkel attack.mitre.org- en virustotal.com-links toe, nooit in src/link' {
+            $html = Get-Rapport -Run $script:MetAnalyse
+            # Een MITRE-link moet er effectief staan (anders test dit niets): zie de BeforeEach
+            # hierboven (MitreAttack 'T1053.005').
+            $html | Should -Match 'https://attack\.mitre\.org/techniques/T1053/005/'
+
+            $hrefs = [regex]::Matches($html, 'href="([^"]*)"') | ForEach-Object { $_.Groups[1].Value }
+            foreach ($href in $hrefs) {
+                if ($href -match '^https?://') {
+                    $href | Should -Match '^https://(attack\.mitre\.org|www\.virustotal\.com)/'
+                }
+            }
+            # Nergens een LEVENDE <img>-, <link>- of <script src="...">-tag naar om het even wat:
+            # de Content-Security-Policy (default-src 'none') staat dat sowieso al niet toe, maar
+            # dit test het ook rechtstreeks in de gegenereerde HTML. ('src=' als platte, HTML-
+            # gecodeerde tekst in een aanvalspayload — bv. hierboven in de bevinding — mag wel:
+            # die staat dan achter '&lt;', nooit achter een levende '<'.)
+            $html | Should -Not -Match '<img'
+            $html | Should -Not -Match '<link'
+            $html | Should -Not -Match '<script[^>]*\ssrc='
+        }
+
+        It 'de CSP-hash komt exact overeen met de inhoud van het inline tijdlijn-script' {
+            $html = Get-Rapport -Run $script:MetAnalyse
+            $cspMatch = [regex]::Match($html, "script-src 'sha256-([^']+)'")
+            $cspMatch.Success | Should -Be $true
+            $scriptMatch = [regex]::Match($html, '(?s)<script>(.*?)</script>')
+            $scriptMatch.Success | Should -Be $true
+
+            $berekend = [System.Convert]::ToBase64String([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($scriptMatch.Groups[1].Value)))
+            $berekend | Should -Be $cspMatch.Groups[1].Value
+        }
     }
 }
