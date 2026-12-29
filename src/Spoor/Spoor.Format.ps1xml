@@ -266,5 +266,30 @@
                 </TableRowEntries>
             </TableControl>
         </View>
+        <View>
+            <!-- Test-SpoorPrerequisite (deel 12) -->
+            <Name>Spoor.PrerequisiteResult</Name>
+            <ViewSelectedBy>
+                <TypeName>Spoor.PrerequisiteResult</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <TableHeaders>
+                    <TableColumnHeader><Label>Name</Label><Width>26</Width></TableColumnHeader>
+                    <TableColumnHeader><Label>Status</Label><Width>13</Width></TableColumnHeader>
+                    <TableColumnHeader><Label>Detail</Label><Width>45</Width></TableColumnHeader>
+                    <TableColumnHeader><Label>Fix</Label></TableColumnHeader>
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <TableColumnItems>
+                            <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Detail</PropertyName></TableColumnItem>
+                            <TableColumnItem><PropertyName>Fix</PropertyName></TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
     </ViewDefinitions>
 </Configuration>

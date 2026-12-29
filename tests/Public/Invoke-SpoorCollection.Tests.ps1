@@ -41,6 +41,11 @@ Describe 'Invoke-SpoorCollection' {
         Mock -ModuleName Spoor -CommandName Write-Information
         Mock -ModuleName Spoor -CommandName Write-Warning
         Mock -ModuleName Spoor -CommandName Write-Progress
+        # Test-SpoorPrerequisite roept echte omgevingscontroles aan (geïnstalleerde modules, een
+        # certificaat, een kluis, ...): dat hoort hier niet thuis, deze tests gaan over het
+        # verzamelen zelf. Zie Test-SpoorPrerequisite.Tests.ps1 en de aparte It's hieronder voor
+        # het starten/stoppen op basis van die controles.
+        Mock -ModuleName Spoor -CommandName Test-SpoorPrerequisite -MockWith { @() }
         Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith { $global:SpoorTestCollectors }
         Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
             {
@@ -256,6 +261,31 @@ Describe 'Invoke-SpoorCollection' {
         $run = Invoke-SpoorCollection -ComputerName 'PC-01' 2>$null
         $run.ReportPath | Should -BeNullOrEmpty
         $run.ManifestSha256 | Should -Match '^[0-9A-F]{64}$'
+    }
+
+    Context 'Controles bij de start (Test-SpoorPrerequisite)' {
+        It 'stopt VOOR het verzamelen bij een Fout, en verzamelt dan niets' {
+            Mock -ModuleName Spoor -CommandName Test-SpoorPrerequisite -MockWith {
+                [PSCustomObject]@{ Name = 'Secretkluis'; Status = 'Fout'; Detail = 'Bestaat nog niet.'; Fix = 'Initialize-SpoorWorkgroupVault' }
+            }
+            { Invoke-SpoorCollection -ComputerName 'PC-01' } | Should -Throw -ExpectedMessage '*Secretkluis*Bestaat nog niet*'
+            Should -Invoke -ModuleName Spoor -CommandName Get-SpoorCollector -Times 0 -Exactly
+        }
+
+        It 'verzamelt wel gewoon door bij enkel een Waarschuwing' {
+            Mock -ModuleName Spoor -CommandName Test-SpoorPrerequisite -MockWith {
+                [PSCustomObject]@{ Name = 'Administrator'; Status = 'Waarschuwing'; Detail = 'Geen adminrechten.'; Fix = '' }
+            }
+            $run = Invoke-SpoorCollection -ComputerName 'PC-01'
+            $run.Results.Count | Should -BeGreaterThan 0
+        }
+
+        It 'slaat de controle over met -SkipPrerequisiteCheck' {
+            Mock -ModuleName Spoor -CommandName Test-SpoorPrerequisite -MockWith { throw 'mag niet aangeroepen worden' }
+            $run = Invoke-SpoorCollection -ComputerName 'PC-01' -SkipPrerequisiteCheck
+            $run.Results.Count | Should -BeGreaterThan 0
+            Should -Invoke -ModuleName Spoor -CommandName Test-SpoorPrerequisite -Times 0 -Exactly
+        }
     }
 
     It 'noemt geen enkele bestaande collector of regel in de code van de kern' {

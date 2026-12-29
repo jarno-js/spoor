@@ -58,6 +58,8 @@ function Get-SpoorEnvironmentCommand {
         EnableIsolation  = @{ Werkwoord = 'Enable'; Ding = 'Isolation' }
         DisableIsolation = @{ Werkwoord = 'Disable'; Ding = 'Isolation' }
         GetIsolationStatus = @{ Werkwoord = 'Get'; Ding = 'IsolationStatus' }
+        GetVaultName       = @{ Werkwoord = 'Get'; Ding = 'VaultName' }
+        GetManagementCertificate = @{ Werkwoord = 'Get'; Ding = 'ManagementCertificate' }
     }
 
     if (-not $operatieMapping.Contains($Operation)) {

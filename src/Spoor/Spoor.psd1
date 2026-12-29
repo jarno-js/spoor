@@ -32,6 +32,7 @@
         'Test-SpoorConfig',
         'Test-SpoorConnection',
         'Test-SpoorEvidencePackage',
+        'Test-SpoorPrerequisite',
         'Undo-SpoorContainment',
         'Unregister-SpoorClient'
     )

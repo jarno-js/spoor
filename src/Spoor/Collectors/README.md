@@ -86,6 +86,19 @@ uitvoer in dezelfde map. In het resultaat staat bij `ToolsUsed` de naam, hash en
 Een bestand kopiëren is een kleine wijziging aan het bewijs. Vraag dus enkel een tool als ze
 echt iets toevoegt.
 
+#### Een optioneel hulpprogramma verplicht maken (deel 12)
+
+`Test-SpoorPrerequisite` controleert vóór het verzamelen of externe hulpprogramma's bruikbaar
+zijn. Omdat de kern geen enkele collector bij naam kent, gebeurt dat via een afspraak in plaats
+van een naam te noemen: heeft de EFFECTIEVE optie `Mode` (na `Collectors.Options.<Naam>`, zie
+hierboven) de waarde `'Autoruns'`, dan behandelt `Test-SpoorPrerequisite` alle `RequiredTools`
+én `OptionalTools` van die collector als verplicht (Status `Fout` als ze ontbreken of een
+ongeldige handtekening hebben). Zonder die waarde wordt er niets over gemeld: `OptionalTools`
+blijft dan gewoon optioneel, precies zoals `SkipToolsWhen` hierboven al aangeeft. Vandaag is
+`Autostarts` de enige collector die dit gebruikt (zie `Collect.ps1` daar); een latere collector
+kan dezelfde afspraak hergebruiken zonder dat `Test-SpoorPrerequisite` ervoor aangepast moet
+worden.
+
 ### Vergelijken met een baseline
 
 - Kies een sleutel die na een herstart dezelfde blijft (dus geen proces-id).

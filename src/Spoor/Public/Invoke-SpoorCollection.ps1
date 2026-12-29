@@ -58,6 +58,11 @@
     .PARAMETER NoVirusTotal
         Slaat de VirusTotal-controle van verdachte bestanden over (deel 10).
 
+    .PARAMETER SkipPrerequisiteCheck
+        Slaat Test-SpoorPrerequisite over. Enkel voor tests: in een echte run moet een Fout
+        (bv. een ontbrekende kluis of een onschrijfbare Output.Path) VOOR het verzamelen aan het
+        licht komen, niet pas halverwege of pas bij het rapport.
+
     .EXAMPLE
         Invoke-SpoorCollection
 
@@ -109,7 +114,11 @@
 
         [Parameter()]
         [switch]
-        $NoVirusTotal
+        $NoVirusTotal,
+
+        [Parameter()]
+        [switch]
+        $SkipPrerequisiteCheck
     )
 
     $InformationPreference = 'Continue'
@@ -118,6 +127,22 @@
     $config = Get-SpoorConfig -Path $ConfigPath
     Initialize-SpoorLog -Path $config.Logging.Path -Level $config.Logging.Level -RetentionDays $config.Logging.RetentionDays
     $runId = $script:SpoorLogState.RunId
+
+    # VOOR het verzamelen, niet erna: een ontbrekende kluis of een onschrijfbare Output.Path
+    # moet hier al stoppen, niet pas halverwege (op een pc) of pas bij het rapport.
+    if (-not $SkipPrerequisiteCheck) {
+        $controles = Test-SpoorPrerequisite -Config $config -Local:$Local
+        $fouten = @($controles | Where-Object { $_.Status -eq 'Fout' })
+        if ($fouten.Count -gt 0) {
+            $foutenLijst = ($fouten | ForEach-Object { " - $($_.Name): $($_.Detail) ($($_.Fix))" }) -join [System.Environment]::NewLine
+            throw "Spoor: het verzamelen is niet gestart, deze controle(s) faalden:$([System.Environment]::NewLine)$foutenLijst"
+        }
+        foreach ($controle in $controles) {
+            if ($controle.Status -eq 'Waarschuwing') {
+                Write-SpoorLog -Message "Controle '$($controle.Name)': $($controle.Detail)" -Level Warning -Component 'Prerequisite'
+            }
+        }
+    }
 
     # Nu al hashen en niet pas bij het verzegelen: het gaat om de configuratie waarmee deze run
     # STARTTE, ook als iemand het bestand tijdens het verzamelen aanpast.
