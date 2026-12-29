@@ -45,6 +45,23 @@ Describe 'Test-SpoorPrerequisite' {
         ($resultaten | Where-Object Name -eq 'PowerShell-versie').Status | Should -Be 'OK'
     }
 
+    It 'slaat de kluis, het certificaat en de SecretManagement/SecretStore/ThreadJob-modules over bij -Local' {
+        # -Local haalt nooit een credential van een andere pc op en gebruikt nooit thread jobs
+        # (zie Invoke-SpoorCollection.ps1): deze controles gaan dan enkel over infrastructuur
+        # die een lokale run niet nodig heeft, en zouden ze anders onnodig blokkeren.
+        Mock -ModuleName Spoor -CommandName Get-Module -ParameterFilter { $ListAvailable } -MockWith { $null }
+        Mock -ModuleName Spoor -CommandName Get-SecretVault -MockWith { $null }
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
+            { [CmdletBinding(SupportsShouldProcess)] param() $null }
+        } -ParameterFilter { $Operation -eq 'GetManagementCertificate' }
+
+        $resultaten = Test-SpoorPrerequisite -Config (New-SpoorTestPrereqConfig) -Local
+        ($resultaten | Where-Object Status -ne 'OK') | Should -BeNullOrEmpty
+        ($resultaten | Where-Object Name -like 'Module:*') | Should -BeNullOrEmpty
+        ($resultaten | Where-Object Name -eq 'Beheercertificaat') | Should -BeNullOrEmpty
+        ($resultaten | Where-Object Name -like 'Secretkluis*') | Should -BeNullOrEmpty
+    }
+
     Context 'Vereiste modules' {
         It 'geeft Fout als een module niet geïnstalleerd is' {
             Mock -ModuleName Spoor -CommandName Get-Module -ParameterFilter { $ListAvailable -and "$Name" -eq 'Microsoft.PowerShell.SecretStore' }

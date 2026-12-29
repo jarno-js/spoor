@@ -32,9 +32,13 @@
         Wordt genegeerd als -Config gebruikt wordt.
 
     .PARAMETER Local
-        Geeft aan dat er met -Local (op deze pc zelf) verzameld gaat worden: enkel dan is de
+        Geeft aan dat er met -Local (op deze pc zelf) verzameld gaat worden. Enkel dan is de
         controle op adminrechten relevant (bij een externe pc zeggen de rechten van DEZE sessie
-        niets over wat daar kan).
+        niets over wat daar kan); en enkel DAN worden de modules SecretManagement/SecretStore/
+        ThreadJob, het beheercertificaat en de secretkluis NIET gecontroleerd, want -Local haalt
+        nooit een credential van een andere pc op en gebruikt nooit thread jobs (zie
+        Invoke-SpoorCollection.ps1) — die controles zouden een lokale run dan enkel onnodig
+        blokkeren op infrastructuur die er niets mee te maken heeft.
 
     .EXAMPLE
         Test-SpoorPrerequisite
@@ -82,22 +86,27 @@
     }
 
     # 2. Vereiste modules. Microsoft.PowerShell.ThreadJob levert Start-ThreadJob, nodig voor
-    # parallel verzamelen (zie Invoke-SpoorParallelCollection); bij -Local alleen wordt dat pad
-    # nooit gebruikt, maar de module hoort toch bij een volledige installatie.
-    $vereisteModules = @(
-        @{ Naam = 'Microsoft.PowerShell.SecretManagement'; MinimumVersie = [version]'1.1.2' }
-        @{ Naam = 'Microsoft.PowerShell.SecretStore'; MinimumVersie = [version]'1.0.6' }
-        @{ Naam = 'Microsoft.PowerShell.ThreadJob'; MinimumVersie = [version]'2.0.0' }
-    )
-    foreach ($module in $vereisteModules) {
-        $gevonden = Get-Module -ListAvailable -Name $module.Naam -ErrorAction SilentlyContinue |
-            Sort-Object -Property Version -Descending | Select-Object -First 1
-        if ($null -eq $gevonden) {
-            Add-Resultaat -Name "Module: $($module.Naam)" -Status 'Fout' -Detail 'Niet geïnstalleerd.' -Fix "Install-Module $($module.Naam) -Scope CurrentUser"
-        } elseif ($gevonden.Version -lt $module.MinimumVersie) {
-            Add-Resultaat -Name "Module: $($module.Naam)" -Status 'Waarschuwing' -Detail "Versie $($gevonden.Version) geïnstalleerd, minstens $($module.MinimumVersie) aangeraden." -Fix "Update-Module $($module.Naam) -Scope CurrentUser"
-        } else {
-            Add-Resultaat -Name "Module: $($module.Naam)" -Status 'OK' -Detail "Versie $($gevonden.Version)."
+    # parallel verzamelen (zie Invoke-SpoorParallelCollection); SecretManagement/SecretStore
+    # zijn nodig om een credential van een ANDERE pc uit de kluis te halen. Bij -Local raakt
+    # Invoke-SpoorCollection geen van beide aan (één pc, geen remoting, geen kluis nodig; zie
+    # Invoke-SpoorCollection.ps1), dus zouden deze controles een lokale run enkel onnodig
+    # blokkeren op infrastructuur die er niets mee te maken heeft.
+    if (-not $Local) {
+        $vereisteModules = @(
+            @{ Naam = 'Microsoft.PowerShell.SecretManagement'; MinimumVersie = [version]'1.1.2' }
+            @{ Naam = 'Microsoft.PowerShell.SecretStore'; MinimumVersie = [version]'1.0.6' }
+            @{ Naam = 'Microsoft.PowerShell.ThreadJob'; MinimumVersie = [version]'2.0.0' }
+        )
+        foreach ($module in $vereisteModules) {
+            $gevonden = Get-Module -ListAvailable -Name $module.Naam -ErrorAction SilentlyContinue |
+                Sort-Object -Property Version -Descending | Select-Object -First 1
+            if ($null -eq $gevonden) {
+                Add-Resultaat -Name "Module: $($module.Naam)" -Status 'Fout' -Detail 'Niet geïnstalleerd.' -Fix "Install-Module $($module.Naam) -Scope CurrentUser"
+            } elseif ($gevonden.Version -lt $module.MinimumVersie) {
+                Add-Resultaat -Name "Module: $($module.Naam)" -Status 'Waarschuwing' -Detail "Versie $($gevonden.Version) geïnstalleerd, minstens $($module.MinimumVersie) aangeraden." -Fix "Update-Module $($module.Naam) -Scope CurrentUser"
+            } else {
+                Add-Resultaat -Name "Module: $($module.Naam)" -Status 'OK' -Detail "Versie $($gevonden.Version)."
+            }
         }
     }
 
@@ -123,44 +132,48 @@
     }
 
     if ($null -ne $effectieveConfig) {
-        # 4. Beheercertificaat (enkel voor de omgeving Workgroup voorzien; andere omgevingen
-        # slaan deze controle over in plaats van een niet-bestaande operatie te forceren).
-        try {
-            $certificaatCommand = Get-SpoorEnvironmentCommand -Environment $effectieveConfig.Environment -Operation 'GetManagementCertificate'
-            # -WhatIf: dit is een CONTROLE, geen aanmaak. Zonder -WhatIf zou een ontbrekend of
-            # verlopen certificaat hier stilletjes al (opnieuw) aangemaakt worden, wat een
-            # "Test-"-functie niet hoort te doen; een al-geldig certificaat wordt sowieso gewoon
-            # teruggegeven (de aanmaak zit enkel in het ShouldProcess-blok, zie de functie zelf).
-            $certificaat = & $certificaatCommand -WhatIf
-            if ($null -eq $certificaat) {
-                Add-Resultaat -Name 'Beheercertificaat' -Status 'Fout' -Detail "Geen certificaat gevonden (FriendlyName 'Spoor Management Encryption')." -Fix 'Voer een eerste Invoke-SpoorCollection uit (dat maakt het certificaat automatisch aan), of roep de aanmaakfunctie van de omgeving zelf aan.'
-            } elseif ($certificaat.NotAfter -lt (Get-Date).AddDays(30)) {
-                Add-Resultaat -Name 'Beheercertificaat' -Status 'Waarschuwing' -Detail "Verloopt op $($certificaat.NotAfter) (binnen 30 dagen)." -Fix 'Voer Invoke-SpoorCollection opnieuw uit vóór die datum: een verlopend certificaat wordt dan automatisch vernieuwd.'
-            } else {
-                Add-Resultaat -Name 'Beheercertificaat' -Status 'OK' -Detail "Geldig tot $($certificaat.NotAfter)."
-            }
-        } catch {
-            Add-Resultaat -Name 'Beheercertificaat' -Status 'Waarschuwing' -Detail "Niet te controleren voor omgeving '$($effectieveConfig.Environment)': $($_.Exception.Message)"
-        }
-
-        # 5. Secretkluis. Zonder de module SecretManagement bestaat Get-SecretVault niet: dat is
-        # dan al apart gemeld bij de modulecontrole hierboven, dus hier enkel kort doorverwijzen
-        # in plaats van PowerShell's eigen "term niet herkend"-fout te laten doorsijpelen.
-        try {
-            $kluisNaamCommand = Get-SpoorEnvironmentCommand -Environment $effectieveConfig.Environment -Operation 'GetVaultName'
-            $kluisNaam = & $kluisNaamCommand -Config $effectieveConfig
-            if ($null -eq (Get-Command -Name 'Get-SecretVault' -ErrorAction SilentlyContinue)) {
-                Add-Resultaat -Name "Secretkluis '$kluisNaam'" -Status 'Fout' -Detail 'Niet te controleren: de module Microsoft.PowerShell.SecretManagement ontbreekt (zie hierboven).' -Fix 'Installeer eerst de ontbrekende module(s), zie hierboven.'
-            } else {
-                $kluis = Get-SecretVault -Name $kluisNaam -ErrorAction SilentlyContinue
-                if ($null -eq $kluis) {
-                    Add-Resultaat -Name "Secretkluis '$kluisNaam'" -Status 'Fout' -Detail 'Bestaat nog niet.' -Fix "Initialize-SpoorWorkgroupVault -Config `$config (of de overeenkomstige functie van de omgeving)."
+        # 4. Beheercertificaat en 5. Secretkluis: allebei enkel nodig om een credential van een
+        # ANDERE pc te ontsleutelen/bewaren. Bij -Local gebeurt dat niet (zie punt 2 hierboven).
+        if (-not $Local) {
+            # Beheercertificaat (enkel voor de omgeving Workgroup voorzien; andere omgevingen
+            # slaan deze controle over in plaats van een niet-bestaande operatie te forceren).
+            try {
+                $certificaatCommand = Get-SpoorEnvironmentCommand -Environment $effectieveConfig.Environment -Operation 'GetManagementCertificate'
+                # -WhatIf: dit is een CONTROLE, geen aanmaak. Zonder -WhatIf zou een ontbrekend of
+                # verlopen certificaat hier stilletjes al (opnieuw) aangemaakt worden, wat een
+                # "Test-"-functie niet hoort te doen; een al-geldig certificaat wordt sowieso gewoon
+                # teruggegeven (de aanmaak zit enkel in het ShouldProcess-blok, zie de functie zelf).
+                $certificaat = & $certificaatCommand -WhatIf
+                if ($null -eq $certificaat) {
+                    Add-Resultaat -Name 'Beheercertificaat' -Status 'Fout' -Detail "Geen certificaat gevonden (FriendlyName 'Spoor Management Encryption')." -Fix 'Voer een eerste Invoke-SpoorCollection uit (dat maakt het certificaat automatisch aan), of roep de aanmaakfunctie van de omgeving zelf aan.'
+                } elseif ($certificaat.NotAfter -lt (Get-Date).AddDays(30)) {
+                    Add-Resultaat -Name 'Beheercertificaat' -Status 'Waarschuwing' -Detail "Verloopt op $($certificaat.NotAfter) (binnen 30 dagen)." -Fix 'Voer Invoke-SpoorCollection opnieuw uit vóór die datum: een verlopend certificaat wordt dan automatisch vernieuwd.'
                 } else {
-                    Add-Resultaat -Name "Secretkluis '$kluisNaam'" -Status 'OK' -Detail "Geregistreerd (module $($kluis.ModuleName))."
+                    Add-Resultaat -Name 'Beheercertificaat' -Status 'OK' -Detail "Geldig tot $($certificaat.NotAfter)."
                 }
+            } catch {
+                Add-Resultaat -Name 'Beheercertificaat' -Status 'Waarschuwing' -Detail "Niet te controleren voor omgeving '$($effectieveConfig.Environment)': $($_.Exception.Message)"
             }
-        } catch {
-            Add-Resultaat -Name 'Secretkluis' -Status 'Waarschuwing' -Detail "Niet te controleren voor omgeving '$($effectieveConfig.Environment)': $($_.Exception.Message)"
+
+            # Secretkluis. Zonder de module SecretManagement bestaat Get-SecretVault niet: dat is
+            # dan al apart gemeld bij de modulecontrole hierboven, dus hier enkel kort doorverwijzen
+            # in plaats van PowerShell's eigen "term niet herkend"-fout te laten doorsijpelen.
+            try {
+                $kluisNaamCommand = Get-SpoorEnvironmentCommand -Environment $effectieveConfig.Environment -Operation 'GetVaultName'
+                $kluisNaam = & $kluisNaamCommand -Config $effectieveConfig
+                if ($null -eq (Get-Command -Name 'Get-SecretVault' -ErrorAction SilentlyContinue)) {
+                    Add-Resultaat -Name "Secretkluis '$kluisNaam'" -Status 'Fout' -Detail 'Niet te controleren: de module Microsoft.PowerShell.SecretManagement ontbreekt (zie hierboven).' -Fix 'Installeer eerst de ontbrekende module(s), zie hierboven.'
+                } else {
+                    $kluis = Get-SecretVault -Name $kluisNaam -ErrorAction SilentlyContinue
+                    if ($null -eq $kluis) {
+                        Add-Resultaat -Name "Secretkluis '$kluisNaam'" -Status 'Fout' -Detail 'Bestaat nog niet.' -Fix "Initialize-SpoorWorkgroupVault -Config `$config (of de overeenkomstige functie van de omgeving)."
+                    } else {
+                        Add-Resultaat -Name "Secretkluis '$kluisNaam'" -Status 'OK' -Detail "Geregistreerd (module $($kluis.ModuleName))."
+                    }
+                }
+            } catch {
+                Add-Resultaat -Name 'Secretkluis' -Status 'Waarschuwing' -Detail "Niet te controleren voor omgeving '$($effectieveConfig.Environment)': $($_.Exception.Message)"
+            }
         }
 
         # 6. Output.Path schrijfbaar: een echte schrijftest, want 'de map bestaat' zegt niets
