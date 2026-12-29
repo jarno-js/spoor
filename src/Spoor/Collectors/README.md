@@ -49,6 +49,7 @@ src/Spoor/Collectors/<Naam>/
 | `BaselineKeyProperty` | Optioneel. De eigenschap die een item uniek en stabiel benoemt. Enkel collectors met dit veld worden met een baseline vergeleken. |
 | `BaselineCompareProperties` | Optioneel. Welke eigenschappen een wijziging betekenen. |
 | `BaselineSourceProperty` | Optioneel. De eigenschap die zegt met welke methode een item verzameld is. Verschilt die tussen de baseline en nu, dan wordt er niet vergeleken. |
+| `TimelineProperties` | Optioneel. Welke eigenschappen een tijdstip bevatten, voor de tijdlijn (zie hieronder). |
 
 Een collector met een fout in zijn metadata of script wordt met een waarschuwing
 overgeslagen; de andere blijven werken.
@@ -91,6 +92,32 @@ echt iets toevoegt.
 - Neem in `BaselineCompareProperties` geen tijdstippen op die vanzelf veranderen, zoals de
   laatste aanmelding: dan is alles altijd "gewijzigd" en valt het echte verschil niet meer op.
 - Voor sporen die voortdurend veranderen (processen) heeft een baseline geen zin.
+
+### Tijdlijn (deel 12)
+
+`TimelineProperties` zegt welke eigenschappen van een item een tijdstip bevatten, zodat
+`Get-SpoorTimeline` daar een tijdlijnregel van kan maken (zie `New-SpoorReport`):
+
+```powershell
+TimelineProperties = @(
+    @{ Property = 'CreationDate'; Label = 'Proces gestart'; SummaryProperty = 'Name' }
+)
+```
+
+| Veld | Betekenis |
+|------|-----------|
+| `Property` | De eigenschap met het tijdstip (ISO 8601, UTC, zoals altijd — zie hierboven). |
+| `Label` | Korte, leesbare naam voor dit soort tijdlijnregel. |
+| `SummaryProperty` | Optioneel. De eigenschap die als korte omschrijving in de tijdlijn komt. |
+
+Eén collector mag meerdere tijdlijnregels per item opleveren (bv. "aangemaakt" én "laatst
+gebruikt") door meerdere elementen op te geven. Een item zonder waarde voor `Property` levert
+gewoon geen tijdlijnregel op (bv. een autostart waarvan `LastModified` niet gekend is).
+
+`Get-SpoorTimeline` corrigeert elk tijdstip met de klokafwijking van die pc (zie
+`Get-SpoorClockOffset`) en toont zowel de gecorrigeerde als de oorspronkelijke tijd: zo zijn de
+tijdlijnen van meerdere pc's onderling vergelijkbaar, ook al loopt de klok van de ene pc een paar
+minuten voor of achter op die van de andere.
 
 ## Collect.ps1
 

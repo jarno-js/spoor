@@ -22,4 +22,9 @@
     BaselineSourceProperty    = 'Source'
     ReportProperties          = @('Category', 'Entry', 'ImagePath', 'LaunchString', 'Enabled', 'SignatureStatus', 'Signer', 'Location')
     ReportMaxRows             = 50
+    # Deel 12: voor de tijdlijn (Get-SpoorTimeline). LastModified ontbreekt soms (zie Evaluate.ps1
+    # van R1/R2); zo'n item wordt dan gewoon overgeslagen in de tijdlijn.
+    TimelineProperties        = @(
+        @{ Property = 'LastModified'; Label = 'Bestand gewijzigd'; SummaryProperty = 'Entry' }
+    )
 }

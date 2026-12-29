@@ -13,4 +13,9 @@
     BaselineCompareProperties = @('Enabled', 'IsAdmin', 'Groups', 'PasswordLastSet')
     ReportProperties          = @('RecordType', 'GroupName', 'MemberName', 'Name', 'Enabled', 'IsAdmin', 'Groups', 'LastLogon', 'PasswordLastSet', 'PrincipalSource')
     ReportMaxRows             = 100
+    # Deel 12: voor de tijdlijn (Get-SpoorTimeline). Enkel LastLogon (laatste aanmelding): een
+    # aanmaakdatum bestaat niet als apart veld bij Get-LocalUser.
+    TimelineProperties        = @(
+        @{ Property = 'LastLogon'; Label = 'Laatste aanmelding'; SummaryProperty = 'Name' }
+    )
 }

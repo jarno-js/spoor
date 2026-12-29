@@ -19,6 +19,10 @@
     }
     ReportProperties = @('Protocol', 'Direction', 'LocalAddress', 'LocalPort', 'RemoteAddress', 'RemotePort', 'ProcessName', 'State')
     ReportMaxRows    = 100
+    # Deel 12: voor de tijdlijn (Get-SpoorTimeline). ProcessCreated is UTC (zie Collect.ps1).
+    TimelineProperties = @(
+        @{ Property = 'ProcessCreated'; Label = 'Verbinding (proces gestart)'; SummaryProperty = 'ProcessName' }
+    )
     # Geen BaselineKeyProperty: verbindingen zijn, net als processen, een momentopname, geen
     # stabiele TOESTAND om mee te vergelijken (zie Collectors/Events/Collector.psd1 voor
     # dezelfde redenering).

@@ -26,4 +26,8 @@
     # vandaag, en dat zou als "Verdwenen" gemeld worden terwijl er niets mis is.
     ReportProperties = @('TimeCreatedUtc', 'Category', 'Summary', 'SubjectUserName', 'TargetUserName')
     ReportMaxRows    = 100
+    # Deel 12: voor de tijdlijn (Get-SpoorTimeline). TimeCreatedUtc is al UTC (zie Collect.ps1).
+    TimelineProperties = @(
+        @{ Property = 'TimeCreatedUtc'; Label = 'Gebeurtenis'; SummaryProperty = 'Summary' }
+    )
 }

@@ -85,6 +85,14 @@
     if ($Definition.Contains('TimeoutSeconds') -and ($Definition.TimeoutSeconds -isnot [int] -or $Definition.TimeoutSeconds -lt 1)) {
         $fouten.Add('TimeoutSeconds moet een geheel getal van minstens 1 zijn.')
     }
+    if ($Definition.Contains('TimelineProperties')) {
+        foreach ($item in @($Definition.TimelineProperties)) {
+            if ($item -isnot [hashtable] -or -not $item.Contains('Property') -or [string]::IsNullOrWhiteSpace("$($item.Property)") -or -not $item.Contains('Label') -or [string]::IsNullOrWhiteSpace("$($item.Label)")) {
+                $fouten.Add("TimelineProperties moet een lijst van @{ Property = ...; Label = ... } zijn (SummaryProperty optioneel).")
+                break
+            }
+        }
+    }
 
     # Enkel een bestandsnaam: met '..\iets.exe' zou een collector een programma van buiten de
     # map met gecontroleerde tools kunnen laten kopiëren en uitvoeren

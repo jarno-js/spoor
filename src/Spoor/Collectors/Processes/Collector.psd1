@@ -16,4 +16,8 @@
     # De command line als laatste: die is vaak lang en krijgt zo de resterende breedte
     ReportProperties = @('ProcessId', 'ParentName', 'Name', 'Owner', 'ExecutablePath', 'SignatureStatus', 'Signer', 'CommandLine')
     ReportMaxRows    = 50
+    # Deel 12: voor de tijdlijn (Get-SpoorTimeline). CreationDate is UTC (zie Collect.ps1).
+    TimelineProperties = @(
+        @{ Property = 'CreationDate'; Label = 'Proces gestart'; SummaryProperty = 'Name' }
+    )
 }
