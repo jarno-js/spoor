@@ -194,6 +194,49 @@ Describe 'New-SpoorReport' {
             $html | Should -Not -Match '<script[^>]*\ssrc='
         }
 
+        It 'toont de vaste kop met inhoudstafel, de kaarten en de ernstklassen van de vormgeving (deel 12)' {
+            $html = Get-Rapport -Run $script:MetAnalyse
+            # Vaste kop: merk, run-id/datum, en een inhoudstafel die naar elke sectie-wrapper
+            # verwijst (de ankers staan op <section>, niet op de <h2>'s zelf: zie New-SpoorReport.ps1
+            # voor de WHY — die tekst ligt elders woordelijk vast).
+            $html | Should -Match '<header class="spoor-kop">'
+            $html | Should -Match '<span class="spoor-merk">Spoor</span>'
+            foreach ($anker in 'samenvatting', 'bevindingen', 'baseline', 'tijdlijn', 'ruwe-gegevens', 'bewijsketen', 'status') {
+                $html | Should -Match "<section id=""$anker"">"
+                $html | Should -Match "href=""#$anker"""
+            }
+            # Samenvatting als kaarten per pc, met de drie cijfers en een zin in mensentaal.
+            $html | Should -Match '<div class="spoor-kaarten">'
+            $html | Should -Match '<div class="spoor-kaart">'
+            $html | Should -Match '<span class="spoor-status ok">Bereikbaar</span>'
+            $html | Should -Match 'class="spoor-cijfer-getal">1</span><span class="spoor-cijfer-label">Kritiek</span>'
+            $html | Should -Match '<p class="spoor-kaart-zin">'
+            # De bewijsdetails van een bevinding zijn ingeklapt (<details>), en de ernstklasse
+            # (hier Kritiek) blijft ongewijzigd aanwezig als tekstlabel (zie Rapport/README).
+            $html | Should -Match '<details class="spoor-bewijs">'
+            $html | Should -Match '<p class="risico kritiek">Risiconiveau: Kritiek</p>'
+            # De vormgeving voegt enkel ATTRIBUTEN/wrappers toe: nog altijd precies één script,
+            # en nog steeds geen enkele externe src/href behalve attack.mitre.org/virustotal.com
+            # (lokale ankers zoals #samenvatting hierboven zijn geen "externe bron").
+            ([regex]::Matches($html, '<script')).Count | Should -Be 1
+            $hrefs = [regex]::Matches($html, 'href="([^"]*)"') | ForEach-Object { $_.Groups[1].Value }
+            foreach ($href in $hrefs) {
+                if ($href -match '^https?://') {
+                    $href | Should -Match '^https://(attack\.mitre\.org|www\.virustotal\.com)/'
+                }
+            }
+            $html | Should -Not -Match '<img'
+            $html | Should -Not -Match '<link'
+            $html | Should -Not -Match '<script[^>]*\ssrc='
+        }
+
+        It 'toont een vriendelijke melding in plaats van een lege tabel zonder baselineverschillen' {
+            $run = New-SpoorTestRun -Basis $TestDrive
+            [PSCustomObject]@{ Status = 'OK'; Changes = @(); Skipped = @() } |
+                ConvertTo-Json | Set-Content -LiteralPath (Join-Path -Path $run -ChildPath 'PC-01\baseline-diff.json')
+            Get-Rapport -Run $run | Should -Match '<p class="spoor-leeg">Geen baselineverschillen gevonden\.</p>'
+        }
+
         It 'de CSP-hash komt exact overeen met de inhoud van het inline tijdlijn-script' {
             $html = Get-Rapport -Run $script:MetAnalyse
             $cspMatch = [regex]::Match($html, "script-src 'sha256-([^']+)'")

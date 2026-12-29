@@ -19,6 +19,12 @@
     .PARAMETER OutputPath
         <Output.Path>, voor de quarantaineregistraties (<Output.Path>\Containment\<PC>.json).
 
+    .PARAMETER RapportGemaaktUtc
+        Het tijdstip waarop dit rapport gemaakt wordt. Optioneel: standaard nu. Als parameter
+        opgegeven zodat New-SpoorReport hetzelfde tijdstip kan gebruiken in de vaste kop
+        bovenaan (zie New-SpoorReport.ps1) als hier in de samenvattingstabel: twee aparte
+        UtcNow-aanroepen zouden een paar milliseconden kunnen verschillen.
+
     .EXAMPLE
         ConvertTo-SpoorSummaryHtml -Run $run -OutputPath $config.Output.Path
     #>
@@ -33,7 +39,11 @@
         [Parameter(Mandatory)]
         [ValidateNotNullOrEmpty()]
         [string]
-        $OutputPath
+        $OutputPath,
+
+        [Parameter()]
+        [datetime]
+        $RapportGemaaktUtc = [datetime]::UtcNow
     )
 
     $codeer = { param($Waarde) [System.Net.WebUtility]::HtmlEncode("$Waarde") }
@@ -51,17 +61,25 @@
         }
     }
 
+    # Een onzichtbare, nultekenbrede spatie (U+200B) na de backslash: enkel een plek waar de
+    # browser MAG afbreken als de kolom te smal is, geen wijziging aan de tekst zelf (zie
+    # "lange paden netjes afbreken").
     $kop = [PSCustomObject]@{
         'Run'          = $Run.RunId
-        'Onderzoeker'  = Get-SpoorExaminer
-        'Rapport gemaakt (UTC)' = [datetime]::UtcNow.ToString('o')
+        'Onderzoeker'  = (Get-SpoorExaminer) -replace '\\', "\$([char]0x200B)"
+        'Rapport gemaakt (UTC)' = $RapportGemaaktUtc.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)
         "Aantal pc's"  = $Run.Computers.Count
         'Verzegeling'  = $verzegeling
     }
+    '<div class="spoor-kop-tabel">'
     ConvertTo-SpoorHtmlTable -InputObject $kop -Property @($kop.PSObject.Properties.Name)
+    '</div>'
 
+    # Per pc: bereikbaarheid, de drie grote cijfers en één zin in mensentaal. Kaarten in plaats
+    # van een tabel: op dit niveau wil een onderzoeker in ÉÉN oogopslag weten welke pc's
+    # aandacht vragen, niet per kolom door een tabel scannen.
     $containmentMap = Join-Path -Path $OutputPath -ChildPath 'Containment'
-    $rijen = foreach ($computer in $Run.Computers) {
+    $kaarten = foreach ($computer in $Run.Computers) {
         $kritiek = 0; $waarschuwing = 0; $info = 0
         $analysePad = Join-Path -Path (Join-Path -Path $Run.Path -ChildPath $computer.ComputerName) -ChildPath 'analysis.json'
         if (Test-Path -LiteralPath $analysePad -PathType Leaf) {
@@ -78,24 +96,59 @@
         }
 
         $quarantaine = 'Niet geregistreerd.'
+        $kaartZinQuarantaine = ''
         $containmentPad = Join-Path -Path $containmentMap -ChildPath "$($computer.ComputerName.ToUpperInvariant()).json"
         if (Test-Path -LiteralPath $containmentPad -PathType Leaf) {
             try {
                 $registratie = Get-Content -LiteralPath $containmentPad -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
                 $quarantaine = "$($registratie.Status): $($registratie.Message)"
+                if ("$($registratie.Status)" -eq 'OK' -and $registratie.PSObject.Properties['IsolatedAtUtc'] -and $registratie.IsolatedAtUtc) {
+                    try {
+                        $tijdstip = [datetime]::Parse("$($registratie.IsolatedAtUtc)", [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+                        $kaartZinQuarantaine = ", pc staat in quarantaine sinds $($tijdstip.ToString('HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)) UTC"
+                    } catch {
+                        $kaartZinQuarantaine = ', pc staat in quarantaine'
+                    }
+                }
             } catch {
                 $quarantaine = 'Registratie onleesbaar.'
             }
         }
 
-        [PSCustomObject]@{ ComputerName = $computer.ComputerName; Kritiek = $kritiek; Waarschuwing = $waarschuwing; Info = $info; Quarantaine = $quarantaine }
+        $statusKlasse, $statusLabel = switch ("$($computer.Status)") {
+            'OK' { 'ok', 'Bereikbaar' }
+            'Fout' { 'fout', 'Niet bereikbaar' }
+            default { 'overgeslagen', "$($computer.Status)" }
+        }
+
+        $kaartZin = if ($kritiek -gt 0) {
+            "$kritiek kritieke bevinding$(if ($kritiek -ne 1) { 'en' })"
+        } elseif ($waarschuwing -gt 0) {
+            "$waarschuwing waarschuwing$(if ($waarschuwing -ne 1) { 'en' })"
+        } elseif ($info -gt 0) {
+            "$info informatieve melding$(if ($info -ne 1) { 'en' })"
+        } else {
+            'geen bevindingen'
+        }
+
+        $html = [System.Collections.Generic.List[string]]::new()
+        $html.Add('<div class="spoor-kaart">')
+        $html.Add('<div class="spoor-kaart-kop">')
+        $html.Add("<span class=""spoor-kaart-naam"">$(& $codeer $computer.ComputerName)</span>")
+        $html.Add("<span class=""spoor-status $statusKlasse"">$(& $codeer $statusLabel)</span>")
+        $html.Add('</div>')
+        $html.Add('<div class="spoor-cijfers">')
+        $html.Add("<div class=""spoor-cijfer kritiek""><span class=""spoor-cijfer-getal"">$kritiek</span><span class=""spoor-cijfer-label"">Kritiek</span></div>")
+        $html.Add("<div class=""spoor-cijfer gewijzigd""><span class=""spoor-cijfer-getal"">$waarschuwing</span><span class=""spoor-cijfer-label"">Waarschuwing</span></div>")
+        $html.Add("<div class=""spoor-cijfer verdwenen""><span class=""spoor-cijfer-getal"">$info</span><span class=""spoor-cijfer-label"">Info</span></div>")
+        $html.Add('</div>')
+        $html.Add("<p class=""spoor-kaart-zin"">$(& $codeer "$($computer.ComputerName): $kaartZin$kaartZinQuarantaine.")</p>")
+        $html.Add("<p class=""spoor-kaart-quarantaine"">Quarantaine: $(& $codeer $quarantaine)</p>")
+        $html.Add('</div>')
+        $html -join ''
     }
 
-    '<table><thead><tr><th>Pc</th><th>Kritiek</th><th>Waarschuwing</th><th>Info</th><th>Quarantaine</th></tr></thead><tbody>'
-    foreach ($rij in $rijen) {
-        $kritiekKlasse = $(if ($rij.Kritiek -gt 0) { ' class="kritiek"' } else { '' })
-        $waarschuwingKlasse = $(if ($rij.Waarschuwing -gt 0) { ' class="gewijzigd"' } else { '' })
-        "<tr><td>$(& $codeer $rij.ComputerName)</td><td$kritiekKlasse>$($rij.Kritiek)</td><td$waarschuwingKlasse>$($rij.Waarschuwing)</td><td>$($rij.Info)</td><td>$(& $codeer $rij.Quarantaine)</td></tr>"
-    }
-    '</tbody></table>'
+    '<div class="spoor-kaarten">'
+    $kaarten
+    '</div>'
 }

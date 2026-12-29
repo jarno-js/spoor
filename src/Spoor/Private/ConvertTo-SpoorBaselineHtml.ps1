@@ -51,6 +51,7 @@
         "<p class=""fout"">$([System.Net.WebUtility]::HtmlEncode("$($item.CollectorName) is niet vergeleken: $($item.Reason)."))</p>"
     }
     if ($verschillen.Count -eq 0) {
+        '<p class="spoor-leeg">Geen baselineverschillen gevonden.</p>'
         return
     }
     if ($verschillen.Count -gt $maxRijen) {

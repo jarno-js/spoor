@@ -82,13 +82,8 @@
             }
         }
         '<div class="bevinding">'
-        "<p><span class=""ernst $(& $klasse $bevinding.Severity)"">$(& $codeer $bevinding.Severity)</span> <strong>$(& $codeer $bevinding.Subject)</strong></p>"
-        "<p>Regels: $(& $codeer ($regels -join ', ')). Score: $(& $codeer $bevinding.Score). ATT&amp;CK: $($links -join ', '). Id: $(& $codeer $bevinding.FindingId).</p>"
-        '<ul>'
-        foreach ($signaal in $bevinding.Signals) {
-            "<li>$(& $codeer "$($signaal.RuleId) (gewicht $($signaal.Weight)): $($signaal.Title). $($signaal.Detail)")</li>"
-        }
-        '</ul>'
+        "<p class=""spoor-bevinding-kop""><span class=""ernst $(& $klasse $bevinding.Severity)"">$(& $codeer $bevinding.Severity)</span> <strong>$(& $codeer $bevinding.Subject)</strong></p>"
+        "<p class=""spoor-bevinding-meta"">Regels: $(& $codeer ($regels -join ', ')). Score: $(& $codeer $bevinding.Score). ATT&amp;CK: $($links -join ', '). Id: $(& $codeer $bevinding.FindingId).</p>"
         $bevindingSleutel = $(if ($null -ne $bevinding.PSObject.Properties['SubjectKey']) { "$($bevinding.SubjectKey)" } else { $null })
         if ($bevindingSleutel -and $vtRapportPerSleutel.ContainsKey($bevindingSleutel)) {
             $vtRapport = $vtRapportPerSleutel[$bevindingSleutel]
@@ -102,11 +97,20 @@
             # voor het in een href terechtkomt, net als bij de MITRE ATT&CK-links hierboven.
             $vtLink = "$($vtRapport.Link)"
             $vtLinkHtml = if ($vtLink -match '^https://') { "<a href=""$(& $codeer $vtLink)"">$(& $codeer $vtLink)</a>" } else { & $codeer $vtLink }
-            "<p>VirusTotal: $(& $codeer $vtTekst) ($vtLinkHtml)</p>"
+            "<p class=""spoor-vt"">VirusTotal: $(& $codeer $vtTekst) ($vtLinkHtml)</p>"
         }
         foreach ($advies in $bevinding.Recommendations) {
             "<p>Aanbeveling: $(& $codeer $advies)</p>"
         }
+        # Bewijsdetails ingeklapt: de signalen zijn het "waarom" achter een bevinding, nuttig om
+        # na te kijken maar niet nodig om in één oogopslag te zien wat er aan de hand is. <details>
+        # is pure HTML (zie New-SpoorReport voor de WHY): zonder JavaScript blijft dit gewoon een
+        # gewone, opengeklapte lijst, en @media print klapt ze bij het afdrukken altijd open.
+        "<details class=""spoor-bewijs""><summary>Bewijs ($($bevinding.Signals.Count) $(if (@($bevinding.Signals).Count -eq 1) { 'signaal' } else { 'signalen' }))</summary><ul>"
+        foreach ($signaal in $bevinding.Signals) {
+            "<li>$(& $codeer "$($signaal.RuleId) (gewicht $($signaal.Weight)): $($signaal.Title). $($signaal.Detail)")</li>"
+        }
+        '</ul></details>'
         '</div>'
     }
 
