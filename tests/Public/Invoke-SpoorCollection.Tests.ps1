@@ -199,7 +199,10 @@ Describe 'Invoke-SpoorCollection' {
         $html = Get-Content -LiteralPath $run.ReportPath -Raw
         $html | Should -Match 'Nieuw: 1, Gewijzigd: 0, Verdwenen: 1'
         $html | Should -Match '<td class="nieuw">Nieuw</td>'
-        $html | Should -Not -Match '<script'
+        # Eén vertrouwd, eigen tijdlijn-script hoort er sinds deel 12 wél in; de aanvalstekst
+        # "<script>alert(1)</script>" uit de baseline-key mag enkel HTML-gecodeerd verschijnen.
+        ([regex]::Matches($html, '<script')).Count | Should -Be 1
+        $html | Should -Match '&lt;script&gt;alert\(1\)&lt;/script&gt;'
         # PC-02 heeft geen baseline
         Test-Path -LiteralPath (Join-Path -Path $run.Path -ChildPath 'PC-02\baseline-diff.json') | Should -Be $false
         $html | Should -Match 'Geen baseline'

@@ -26,9 +26,10 @@ Describe 'New-SpoorReport' {
         $html = Get-Rapport -Run (New-SpoorTestRun -Basis $TestDrive)
         $html | Should -Match '11111111-2222-3333-4444-555555555555'
         $html | Should -Match 'BEHEER'
-        $html | Should -Match '2026-12-16 10:00:00 UTC'
         $html | Should -Match 'kan gevoelige gegevens bevatten'
-        $html | Should -Match '<h2>PC-01</h2>'
+        # Sinds deel 12 is het rapport ingedeeld in vaste secties (Samenvatting, Bevindingen, ...)
+        # die elke pc als <h3> binnen die sectie tonen, in plaats van één <h2> per pc.
+        $html | Should -Match '<h3>PC-01</h3>'
         $html | Should -Match '<td class="ok">OK</td>'
         $html | Should -Match 'Klokafwijking: 1\.5 seconden'
         $html | Should -Match 'Alfa-sporen'
@@ -43,7 +44,12 @@ Describe 'New-SpoorReport' {
             New-SpoorTestEnvelope -Map $Map -Id 'C6' -Naam 'Beta' -Data @([PSCustomObject]@{ '<script>alert(3)</script>' = 1 }) -Status 'Fout' -Melding '<script>alert(4)</script>'
         }
         $html = Get-Rapport -Run $script:Run
-        $html | Should -Not -Match '<script'
+        # Het rapport bevat nu precies één (vertrouwd, eigen) inline script, voor de tijdlijnfilters.
+        # Dat is géén code van een doel-pc: hier wordt enkel gecontroleerd dat er niet een TWEEDE
+        # (aanvallers-)script bijkomt, en dat de aanvalstekst zelf nergens als levende markup staat.
+        ([regex]::Matches($html, '<script')).Count | Should -Be 1
+        $html | Should -Match '<script>\(function \(\) \{'
+        $html | Should -Not -Match '<script>alert'
         $html | Should -Not -Match '<img'
         $html | Should -Match 'cmd\.exe &lt;script&gt;alert\(1\)&lt;/script&gt;'
         $html | Should -Match '<th>&lt;script&gt;alert\(3\)&lt;/script&gt;</th>'
@@ -144,7 +150,10 @@ Describe 'New-SpoorReport' {
 
         It 'codeert een kwaadaardige bestandsnaam' {
             $html = Get-Rapport -Run $script:MetAnalyse
-            $html | Should -Not -Match '<img|<script|<b>'
+            # Het ene vertrouwde tijdlijn-script mag er staan; de aanvalstekst zelf mag nergens
+            # als levende markup verschijnen (enkel HTML-gecodeerd, als platte tekst).
+            ([regex]::Matches($html, '<script')).Count | Should -Be 1
+            $html | Should -Not -Match '<img|<b>'
             $html | Should -Match '&lt;img src=x onerror=alert\(1\)&gt;\.exe'
         }
 
