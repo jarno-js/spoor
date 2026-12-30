@@ -313,6 +313,42 @@ Describe 'SpoorWorkgroupIsolationAction' {
 
             Remove-Variable -Name AantalNieuweRegels -Scope Global -ErrorAction SilentlyContinue
         }
+
+        It 'draait de isolatie ook terug bij een NIET-stoppende fout van New-NetFirewallRule (zoals de echte cmdlet geeft, geen throw)' {
+            # De vorige test ('...als het maken van de regels halverwege mislukt') mockt de fout
+            # met 'throw', wat in PowerShell ALTIJD stopt - ook zonder -ErrorAction Stop op de
+            # aanroep. Dat bewijst dus niet dat -ErrorAction Stop op de New-NetFirewallRule-
+            # aanroep zelf iets uitmaakt. De ECHTE New-NetFirewallRule geeft bij een ongeldige
+            # parameter (bv. een niet-toegelaten RemoteAddress) standaard een NIET-stoppende fout
+            # (Write-Error): die stopt de aanroepende code enkel als -ErrorAction Stop expliciet
+            # meegegeven is. Deze mock simuleert dat exact (Write-Error, geen throw), zodat deze
+            # test ECHT aantoont dat het actiescript die -Stop meegeeft (en dus de isolatie zelf
+            # terugdraait in plaats van gewoon door te lopen met een halve, inconsistente set
+            # regels, zie de WHY in SpoorWorkgroupIsolationAction.ps1).
+            $global:AantalNieuweRegels2 = 0
+            Mock -CommandName New-NetFirewallRule -MockWith {
+                param($Name, $DisplayName, $Group, $Direction, $Protocol, $RemoteAddress, $LocalPort, $Action, $Profile, $Enabled)
+                $global:AantalNieuweRegels2++
+                if ($global:AantalNieuweRegels2 -eq 2) {
+                    Write-Error 'kon de tweede regel niet aanmaken (niet-stoppende fout)'
+                    return
+                }
+                $global:FirewallRules.Add([PSCustomObject]@{
+                        Name = $Name; DisplayName = $DisplayName; Group = $Group; Direction = $Direction; Protocol = $Protocol
+                        RemoteAddress = $RemoteAddress; LocalPort = $LocalPort; Action = $Action
+                    })
+            }
+
+            { & $script:Actie -Action Enable -ManagementHostIPv4 '192.168.0.210' -BlockedIPv4Ranges $script:Bereiken -AllowDhcp $true -ConfirmSeconds 120 -Examiner 'x' -Reason 'x' -ScriptText 'x' } |
+                Should -Throw -ExpectedMessage '*tweede regel*'
+
+            # Disable-SpoorIsolationResult is effectief uitgevoerd: alles weer terug zoals voor Enable
+            $global:FirewallProfiles.Public.Enabled | Should -Be $false
+            @($global:FirewallRules | Where-Object Group -EQ 'Spoor Isolatie') | Should -BeNullOrEmpty
+            $global:ScheduledTasks.ContainsKey('Spoor Isolatie Veiligheidsnet') | Should -Be $false
+
+            Remove-Variable -Name AantalNieuweRegels2 -Scope Global -ErrorAction SilentlyContinue
+        }
     }
 
     Context 'Confirm' {

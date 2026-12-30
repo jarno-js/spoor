@@ -249,6 +249,13 @@
         if (Test-Path -LiteralPath $containmentPad -PathType Leaf) {
             try {
                 $registratie = Get-Content -LiteralPath $containmentPad -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                # IsolatedAtUtc is LEEG voor een mislukte of teruggedraaide poging (zie
+                # Invoke-SpoorContainment): deze pc is dan nooit echt geïsoleerd geweest, dus
+                # hoort er ook geen tijdlijnregel "Quarantaine" voor te komen (geen fout, gewoon
+                # niets om te tonen).
+                if (-not $registratie.IsolatedAtUtc) {
+                    continue
+                }
                 $tijd = [datetime]::Parse("$($registratie.IsolatedAtUtc)", $cultuur, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
                 $regels.Add([PSCustomObject]@{
                         TimeUtc      = $tijd.ToString('o')

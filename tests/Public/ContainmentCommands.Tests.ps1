@@ -128,4 +128,24 @@ Describe 'Invoke-/Undo-SpoorContainment, Get-SpoorContainmentStatus' {
         ($resultaat | Where-Object ComputerName -EQ 'PC-01').Status | Should -Be 'Fout'
         ($resultaat | Where-Object ComputerName -EQ 'PC-02').Status | Should -Be 'OK'
     }
+
+    It 'zet IsolatedAtUtc enkel bij Status OK in de registratie, niet bij een mislukte isolatie (opruimen na mislukte isolatie)' {
+        # PC-01 is nooit echt geïsoleerd geweest (Status 'Fout'): de registratie mag daar dus
+        # GEEN IsolatedAtUtc tonen, anders lijkt het alsof deze pc nog steeds geïsoleerd is
+        # (zie Get-SpoorTimeline, die dezelfde registratie leest voor de tijdlijn).
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -ParameterFilter { $Environment -eq 'Workgroup' -and $Operation -eq 'EnableIsolation' } -MockWith {
+            {
+                [CmdletBinding(SupportsShouldProcess)] param([hashtable]$Config, [string[]]$ComputerName, [string]$Reason)
+                [PSCustomObject]@{ ComputerName = 'PC-01'; Status = 'Fout'; Message = 'niet bereikbaar'; RuleCount = 0; SafetyNetConfirmed = $false }
+                [PSCustomObject]@{ ComputerName = 'PC-02'; Status = 'OK'; Message = 'Geïsoleerd.'; RuleCount = 4; SafetyNetConfirmed = $true }
+            }
+        }
+        Invoke-SpoorContainment -ComputerName 'PC-01', 'PC-02' -Isolate -Confirm:$false | Out-Null
+
+        $registratieFout = Get-Content -LiteralPath (Join-Path -Path $global:SpoorTestConfig.Output.Path -ChildPath 'Containment\PC-01.json') -Raw | ConvertFrom-Json
+        $registratieOk = Get-Content -LiteralPath (Join-Path -Path $global:SpoorTestConfig.Output.Path -ChildPath 'Containment\PC-02.json') -Raw | ConvertFrom-Json
+
+        $registratieFout.IsolatedAtUtc | Should -BeNullOrEmpty
+        $registratieOk.IsolatedAtUtc | Should -Not -BeNullOrEmpty
+    }
 }

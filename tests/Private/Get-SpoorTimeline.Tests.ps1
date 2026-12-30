@@ -148,6 +148,27 @@ Describe 'Get-SpoorTimeline' {
         $item.Summary | Should -Match 'Geïsoleerd'
     }
 
+    It 'neemt GEEN tijdlijnregel op voor een mislukte quarantainepoging (geen IsolatedAtUtc)' {
+        # IsolatedAtUtc is leeg bij Status 'Fout' (zie Invoke-SpoorContainment): deze pc is dan
+        # nooit echt geïsoleerd geweest, dus hoort de tijdlijn daar ook niets over te tonen -
+        # geen regel, en zeker geen waarschuwing in het logboek (dit is geen leesfout).
+        New-SpoorTestComputer -Run $script:Run -Naam 'PC-03' -Klok 0 -Collectors { param($Map) }
+        $outputPath = Split-Path -Path (Split-Path -Path $script:Run -Parent) -Parent
+        New-Item -ItemType Directory -Path (Join-Path -Path $outputPath -ChildPath 'Containment') -Force | Out-Null
+        [PSCustomObject]@{
+            ComputerName = 'PC-03'; Status = 'Fout'; Reason = 'Test'; Examiner = 'jarno'
+            IsolatedAtUtc = $null; Message = 'Isoleren mislukt.'
+        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path -Path $outputPath -ChildPath 'Containment\PC-03.json')
+
+        $tijdlijn = Invoke-SpoorTestTimeline -RunPath $script:Run
+        @($tijdlijn.Items | Where-Object { $_.Source -eq 'Containment' -and $_.ComputerName -eq 'PC-03' }) | Should -BeNullOrEmpty
+        # Geen waarschuwing: dit is geen leesfout, de registratie is prima gelezen, ze toont
+        # gewoon terecht geen quarantainetijdstip. Zonder deze check zou een [datetime]::Parse
+        # op de lege IsolatedAtUtc onopgemerkt in de generieke catch terechtkomen en hier wél
+        # (onterecht) "kon niet gelezen worden" loggen.
+        Should -Invoke -ModuleName Spoor -CommandName Write-SpoorLog -Times 0 -ParameterFilter { $Message -like '*kon niet gelezen worden*' }
+    }
+
     It 'kapt af bij meer dan 5000 regels, en houdt de meest recente' {
         $script:items = 1..5001 | ForEach-Object {
             [PSCustomObject]@{ Eerste = "Regel-$_"; Tijdstip = $script:Nu.AddSeconds(-(5001 - $_)).ToString('o') }

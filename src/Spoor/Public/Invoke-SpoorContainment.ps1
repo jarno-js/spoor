@@ -87,12 +87,21 @@
 
     foreach ($resultaat in @($resultaten)) {
         try {
+            # IsolatedAtUtc betekent "sinds wanneer actief geïsoleerd": enkel bij Status 'OK'
+            # (toegepast ÉN bevestigd, zie Enable-SpoorWorkgroupIsolation) is dat ook echt zo. Bij
+            # 'Fout' (bv. ongeldige firewallregels) of 'Teruggedraaid' (het veiligheidsnet heeft
+            # het zelf al ongedaan gemaakt) is deze pc NIET geïsoleerd, en zou een tijdstip hier
+            # dat net ten onrechte laten lijken (zie Get-SpoorContainmentStatus/het rapport).
+            $isolatedAtUtc = $null
+            if ("$($resultaat.Status)" -eq 'OK') {
+                $isolatedAtUtc = [datetime]::UtcNow.ToString('o')
+            }
             $registratie = [PSCustomObject]@{
                 ComputerName  = $resultaat.ComputerName
                 Status        = $resultaat.Status
                 Reason        = $Reason
                 Examiner      = Get-SpoorExaminer
-                IsolatedAtUtc = [datetime]::UtcNow.ToString('o')
+                IsolatedAtUtc = $isolatedAtUtc
                 Message       = $resultaat.Message
             }
             $registratiePad = Get-SpoorContainmentPath -Config $config -ComputerName $resultaat.ComputerName

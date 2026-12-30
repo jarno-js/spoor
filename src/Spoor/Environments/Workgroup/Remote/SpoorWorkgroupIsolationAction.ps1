@@ -261,7 +261,15 @@ function Enable-SpoorIsolationResult {
             if ($spec.ContainsKey('IcmpType')) {
                 $regelParameters.IcmpType = $spec.IcmpType
             }
-            New-NetFirewallRule @regelParameters | Out-Null
+            # -ErrorAction Stop is HIER ESSENTIEEL, niet optioneel: NetSecurity-cmdlets zoals
+            # New-NetFirewallRule geven bij een ongeldige parameter (bv. een niet-toegelaten
+            # RemoteAddress-voorvoegsel) standaard een NIET-stoppende fout. Zonder -Stop zou de
+            # catch hieronder (en dus Disable-SpoorIsolationResult: de back-up, de taak, de
+            # eventueel al wél aangemaakte regels) nooit draaien: de lus liep dan gewoon door met
+            # de volgende regel, en deze pc bleef voorgoed in een halve, inconsistente isolatie
+            # staan (sommige protocollen wel geblokkeerd, andere niet) tot het veiligheidsnet dat
+            # pas na ConfirmSeconds zou opmerken.
+            New-NetFirewallRule @regelParameters -ErrorAction Stop | Out-Null
         }
     } catch {
         # Terugdraaien in plaats van een halve isolatie laten staan: het veiligheidsnet zou dit
