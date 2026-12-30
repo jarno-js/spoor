@@ -242,7 +242,17 @@ function Enable-SpoorIsolationResult {
         # Idempotent: eerst een eventuele vorige (onvolledige of verouderde) groep verwijderen.
         Get-NetFirewallRule -Group $firewallGroep -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
 
-        $remoteAdressen = @($BlockedIPv4Ranges) + '::/0'
+        # '::/0' (ALLE IPv6-adressen in één voorvoegsel) weigert Windows Firewall: "Een of meer
+        # adresvoorvoegsels zijn ongeldig" (bevestigd op een echt toestel, zie BUG 5). Een
+        # voorvoegsel van lengte 0 is kennelijk geen geldige -RemoteAddress-waarde, ook al is
+        # '::/1' (bevestigd WEL geldig) dat op zich ook een extreem breed voorvoegsel is. Daarom
+        # in twee helften gesplitst: '::/1' (adressen met het hoogste bit 0, dus 0000:: t/m
+        # 7fff:ffff:...) en '8000::/1' (het hoogste bit 1, dus 8000:: t/m ffff:ffff:...) - samen
+        # dekken die twee precies de VOLLEDIGE IPv6-ruimte, zonder dat er ook maar één adres
+        # tussenuit valt. Een bereikvorm ('::1-ffff:...') is GEEN alternatief: die met '::1' als
+        # ondergrens gebruikt is zelf ook ongeldig (een loopback-/onbepaald adres is niet
+        # toegelaten als grens van een bereik, bevestigd op hetzelfde toestel).
+        $remoteAdressen = @($BlockedIPv4Ranges) + '::/1' + '8000::/1'
         foreach ($spec in (Get-SpoorIsolationFirewallRuleSpec -AllowDhcp $AllowDhcp)) {
             $regelParameters = @{
                 Name          = $spec.Name

@@ -173,7 +173,10 @@ Describe 'SpoorWorkgroupIsolationAction' {
                 $regel.Action | Should -Be 'Block'
                 $regel.RemoteAddress | Should -Contain '0.0.0.0-192.168.0.209'
                 $regel.RemoteAddress | Should -Contain '192.168.0.211-255.255.255.255'
-                $regel.RemoteAddress | Should -Contain '::/0'
+                # '::/0' is ONGELDIG voor Windows Firewall (bevestigd op een echt toestel, zie
+                # BUG 5): '::/1' + '8000::/1' dekken samen dezelfde volledige IPv6-ruimte.
+                $regel.RemoteAddress | Should -Contain '::/1'
+                $regel.RemoteAddress | Should -Contain '8000::/1'
             }
         }
 
@@ -236,7 +239,8 @@ Describe 'SpoorWorkgroupIsolationAction' {
             $icmp6Regels = @($global:FirewallRules | Where-Object { $_.Group -eq 'Spoor Isolatie' -and $_.Protocol -eq 'ICMPv6' })
             $icmp6Regels.Count | Should -Be 2
             foreach ($regel in $icmp6Regels) {
-                $regel.RemoteAddress | Should -Contain '::/0'
+                $regel.RemoteAddress | Should -Contain '::/1'
+                $regel.RemoteAddress | Should -Contain '8000::/1'
                 # 128/129 = Echo Request/Reply (ping); 133-137 (Neighbor Discovery) staan er NIET
                 # bij, en worden dus niet geblokkeerd (zie de WHY bovenaan het actiescript).
                 $regel.IcmpType | Should -Be @('128', '129')
