@@ -271,3 +271,67 @@ Describe 'Invoke-SpoorAnalysis - VirusTotal (deel 10)' {
         ($analyse.RuleResults | Where-Object Id -eq 'VT') | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Invoke-SpoorAnalysis - Analysis.VirusTotal doorgeven aan Merge-SpoorSignal (regressietest deel 12)' {
+    # Config.Analysis bevat sinds deel 10 ook de sub-hashtable VirusTotal (voor
+    # Get-SpoorVirusTotalSignal, zie Invoke-SpoorComputerAnalysis.ps1). Die rechtstreeks mee
+    # SPLATTEN naar Merge-SpoorSignal (die enkel CriticalMinRules/WarningMinWeight kent) gaf
+    # "A parameter cannot be found that matches parameter name 'VirusTotal'" — bij ELKE analyse
+    # met een configuratie zoals config/Spoor.config.example.psd1.
+    BeforeEach {
+        $global:SpoorTestConfig = New-SpoorTestConfig -OutputPath (Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString()))
+        $global:SpoorTestConfig.Rules = @{ Enabled = @('UserPathExecutable', 'NewSinceBaseline') }
+        Mock -ModuleName Spoor -CommandName Get-SpoorConfig -MockWith { $global:SpoorTestConfig }
+        Mock -ModuleName Spoor -CommandName Write-Information
+        Mock -ModuleName Spoor -CommandName Write-Warning
+    }
+
+    AfterEach {
+        Remove-Variable -Name SpoorTestConfig -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'analyseert zonder fout als Analysis.VirusTotal in de configuratie staat, en past de drempels toch toe' {
+        $global:SpoorTestConfig.Analysis = @{
+            CriticalMinRules = 2; WarningMinWeight = 1
+            VirusTotal       = @{ MaliciousThreshold = 3; MaliciousWeight = 5; LowDetectionWeight = 2 }
+        }
+        $run = New-AnalyseRun
+        { Invoke-SpoorAnalysis -RunPath $run -NoVirusTotal } | Should -Not -Throw
+        # Niet enkel "geen fout": R1 + R2 over hetzelfde bestand is met CriticalMinRules 2 (de
+        # waarde UIT de configuratie hierboven) nog altijd Kritiek, dus de drempel werd ook
+        # effectief TOEGEPAST, niet zomaar overgeslagen.
+        (Read-Analyse -Map $run).Severity | Should -Be 'Kritiek'
+    }
+
+    It 'past een strengere CriticalMinRules uit diezelfde configuratie ook echt toe (bewijst dat de drempel niet genegeerd wordt)' {
+        $global:SpoorTestConfig.Analysis = @{
+            CriticalMinRules = 3; WarningMinWeight = 1
+            VirusTotal       = @{ MaliciousThreshold = 3; MaliciousWeight = 5; LowDetectionWeight = 2 }
+        }
+        $run = New-AnalyseRun
+        Invoke-SpoorAnalysis -RunPath $run -NoVirusTotal | Out-Null
+        # R1 + R2 is maar 2 verschillende regels: met CriticalMinRules 3 is dat nu Waarschuwing
+        # in plaats van Kritiek. Zou Analysis.VirusTotal de drempel stil laten vallen (bv. door
+        # ze ergens onderweg leeg te filteren), dan zou hier nog altijd de standaardwaarde 2
+        # gelden en de test dit niet opmerken.
+        (Read-Analyse -Map $run).Severity | Should -Be 'Waarschuwing'
+    }
+
+    It 'leest de ECHTE voorbeeldconfiguratie in en analyseert daarmee zonder fout (config en code mogen niet uit elkaar lopen)' {
+        $voorbeeldPad = Join-Path -Path $PSScriptRoot -ChildPath '..\..\config\Spoor.config.example.psd1'
+        $echteConfig = Import-PowerShellDataFile -Path $voorbeeldPad
+        # Enkel de PADEN voor deze test naar $TestDrive laten wijzen (anders zou de test in de
+        # echte repo-map schrijven): de rest van de configuratie — Rules, Analysis (met
+        # VirusTotal erin, precies zoals in het echte bestand), TrustedPublishers, Allowlist,
+        # AllowedPorts, ... — blijft woordelijk zoals in het echte bestand, want dat is precies
+        # wat deze test moet bewaken: dat configuratie en code nooit meer uit elkaar lopen.
+        $echteConfig.Logging.Path = Join-Path -Path $TestDrive -ChildPath 'Logs'
+        $echteConfig.Output.Path = Join-Path -Path $TestDrive -ChildPath 'Output'
+        $echteConfig.Tools.Path = Join-Path -Path $TestDrive -ChildPath 'Tools'
+        $global:SpoorTestConfig = $echteConfig
+
+        $run = New-AnalyseRun
+        { Invoke-SpoorAnalysis -RunPath $run -NoVirusTotal } | Should -Not -Throw
+        (Read-Analyse -Map $run).Severity | Should -Not -BeNullOrEmpty
+    }
+}

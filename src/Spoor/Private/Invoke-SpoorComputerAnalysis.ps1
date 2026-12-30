@@ -98,9 +98,23 @@
     # deze Reason.
     $spoorAccountNaam = Get-SpoorAccountName -Config $Config
     $allowlist = @(@{ Path = "*\Users\$spoorAccountNaam\*"; Reason = "Spoor-voetafdruk: eigen profiel van het Spoor-account ($spoorAccountNaam)." }) + $allowlist
+    # Enkel de sleutels die Merge-SpoorSignal ECHT als parameter kent (CriticalMinRules,
+    # WarningMinWeight) mogen er rechtstreeks SPLAT in: Config.Analysis bevat sinds deel 10 ook
+    # de sub-hashtable VirusTotal (voor Get-SpoorVirusTotalSignal, zie hierboven), en die
+    # rechtstreeks meesplatten gaf "A parameter cannot be found that matches parameter name
+    # 'VirusTotal'". Generiek filteren op (Get-Command Merge-SpoorSignal).Parameters in plaats
+    # van een vaste lijst: een latere, nieuwe sub-sleutel in Analysis breekt dit dan niet
+    # opnieuw. Common parameters (Verbose, ErrorAction, ...) horen hier nooit bij, vandaar de
+    # uitsluiting: die zijn geen "drempel" uit de configuratie.
     $drempels = @{}
-    if ($Config.Contains('Analysis')) {
-        $drempels = $Config.Analysis
+    if ($Config.Contains('Analysis') -and $null -ne $Config.Analysis) {
+        $commonParameters = @([System.Management.Automation.Cmdlet]::CommonParameters) + @([System.Management.Automation.Cmdlet]::OptionalCommonParameters)
+        $bekendeParameters = @((Get-Command -Name 'Merge-SpoorSignal').Parameters.Keys | Where-Object { $_ -notin $commonParameters })
+        foreach ($sleutel in $Config.Analysis.Keys) {
+            if ($sleutel -in $bekendeParameters) {
+                $drempels[$sleutel] = $Config.Analysis[$sleutel]
+            }
+        }
     }
 
     # Eerst ALLE signalen van ALLE regels verzamelen, nog zonder allowlist: de VirusTotal-
