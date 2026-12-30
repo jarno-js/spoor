@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     . (Join-Path -Path $PSScriptRoot -ChildPath '..\Helpers\SpoorTestHelpers.ps1')
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
 
@@ -138,5 +138,37 @@ Describe 'Invoke-SpoorParallelCollection' {
             if ($gelijktijdig -gt $maxGelijktijdig) { $maxGelijktijdig = $gelijktijdig }
         }
         $maxGelijktijdig | Should -BeLessOrEqual 2
+    }
+}
+
+Describe 'Invoke-SpoorParallelCollection: private functie zichtbaar in de echte thread (regressietest)' {
+    # Bewust GEEN mocks op Start-ThreadJob of Invoke-SpoorComputerCollection hier (in
+    # tegenstelling tot de Describe hierboven): dat zou precies de bug verbergen die de
+    # VM-eindtest blootlegde. Deze test start een ECHTE thread job, met de echte Import-Module
+    # in die nieuwe runspace, en roept de echte Invoke-SpoorComputerCollection aan via hetzelfde
+    # werkscript-patroon als de productiecode (zie Invoke-SpoorParallelCollection.ps1).
+    #
+    # Met de oude (foute) code geeft de thread "CommandNotFoundException: The term
+    # 'Invoke-SpoorComputerCollection' is not recognized..." (een private functie is enkel
+    # zichtbaar in de sessiestatus van de module zelf, nooit in de globale scope van de
+    # thread die ze importeert). Met de gefixte code (aanroep via het moduleobject, in de
+    # module-scope) vindt de thread de functie wél, en faalt ze pas DAARNA, op het eigenlijke
+    # verzamelen: een niet-geregistreerde computernaam laat New-SpoorWorkgroupSession snel en
+    # LOKAAL falen (enkel een bestand dat niet bestaat, geen netwerkverkeer, geen WinRM-timeout
+    # nodig), zodat deze test toch snel blijft.
+    It 'laat een ECHTE thread job Invoke-SpoorComputerCollection vinden en uitvoeren, in plaats van "term not recognized"' {
+        $config = @{ Environment = 'Workgroup'; Output = @{ Path = $TestDrive } }
+        $resultaat = InModuleScope -ModuleName Spoor -Parameters @{ Config = $config; Pad = $TestDrive } {
+            param($Config, $Pad)
+            Invoke-SpoorParallelCollection -Config $Config -ComputerName 'PC-ONBESTAAND' -Collector @([PSCustomObject]@{ Id = 'C1'; Name = 'Test' }) -Path $Pad -RunId 'regressie-1' -ThrottleLimit 1
+        }
+
+        $resultaat | Should -Not -BeNullOrEmpty
+        $resultaat.ComputerName | Should -Be 'PC-ONBESTAAND'
+        $resultaat.Status | Should -Be 'Fout'
+        # De kern van de regressietest: GEEN "term ... is not recognized" (de oude bug), wel de
+        # eigen, verwachte foutmelding van New-SpoorWorkgroupSession.
+        $resultaat.Message | Should -Not -Match 'is not recognized'
+        $resultaat.Message | Should -Match 'niet geregistreerd'
     }
 }

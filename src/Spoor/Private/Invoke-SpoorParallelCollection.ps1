@@ -5,8 +5,10 @@
 
     .DESCRIPTION
         Start per pc een eigen Start-ThreadJob die (na het opnieuw importeren van de module in
-        zijn eigen runspace) de bestaande Invoke-SpoorComputerCollection uitvoert, hoogstens
-        ThrottleLimit tegelijk. Daarna gaat alles verder zoals bij één pc: elke pc heeft zijn
+        zijn eigen runspace) de bestaande Invoke-SpoorComputerCollection uitvoert, IN de
+        sessiestatus van die geïmporteerde module (zie WERKSCRIPT hieronder: anders is die
+        functie, als private functie, onzichtbaar), hoogstens ThrottleLimit tegelijk. Daarna
+        gaat alles verder zoals bij één pc: elke pc heeft zijn
         eigen collector-volgorde, eigen tools die gekopieerd/opgeruimd worden en een eigen harde
         timeout per collector (zie Invoke-SpoorComputerCollection/Invoke-SpoorCollectorRun). Dat
         past niet in één Invoke-Command-aanroep met een lijst van computers: zo'n fan-out deelt
@@ -106,7 +108,19 @@
     $werkScript = {
         param($ManifestPad, [hashtable]$Config, [string]$ComputerName, $Collector, [string]$Path, [string]$RunId, [pscredential]$Credential)
         Import-Module -Name $ManifestPad -Force -ErrorAction Stop
-        Invoke-SpoorComputerCollection -Config $Config -ComputerName $ComputerName -Collector $Collector -Path $Path -RunId $RunId -Credential $Credential
+        # Invoke-SpoorComputerCollection is een PRIVATE functie van de module: enkel zichtbaar
+        # binnen de SESSIESTATUS van de module zelf, nooit in de globale scope van de thread die
+        # ze importeert (Import-Module hierboven verandert daar niets aan — dat geldt om het even
+        # welke runspace importeert). Rechtstreeks `Invoke-SpoorComputerCollection ...` aanroepen
+        # hier zou dus altijd "term is not recognized" geven. Daarom het moduleobject zelf
+        # ophalen en het scriptblok via `& $module { ... }` UITVOEREN IN die module-scope: dat is
+        # exact hetzelfde mechanisme als waarmee Pester's "InModuleScope" een private functie
+        # bereikt, enkel dan hier in een echte thread in plaats van in een test.
+        $module = Get-Module -Name 'Spoor' | Select-Object -First 1
+        & $module {
+            param([hashtable]$Config, [string]$ComputerName, $Collector, [string]$Path, [string]$RunId, [pscredential]$Credential)
+            Invoke-SpoorComputerCollection -Config $Config -ComputerName $ComputerName -Collector $Collector -Path $Path -RunId $RunId -Credential $Credential
+        } $Config $ComputerName $Collector $Path $RunId $Credential
     }
 
     $wachtrij = [System.Collections.Generic.Queue[string]]::new([string[]]$ComputerName)
