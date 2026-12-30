@@ -93,6 +93,38 @@ try {
     Write-Verbose "Win32_Process kon niet opgehaald worden, ProcessName/-Path blijven leeg: $($_.Exception.Message)"
 }
 
+# WAAROM een apart pad, los van Win32_Process.ExecutablePath? Windows beschermt bepaalde
+# processen (PPL: lsass.exe, services.exe, wininit.exe, en bv. svchost.exe zodra het luistert op
+# een netwerkpoort) tegen de volledige module-informatie die WMI daarvoor nodig heeft: WMI geeft
+# dan gewoon een LEEG ExecutablePath, ook al bestaat het proces wel degelijk. Met een leeg pad
+# kan regel R4 (UnusualPort) zijn IgnoreProcessPaths ('C:\Windows\*') niet laten werken, en viel
+# zo'n beveiligd proces vroeger ten onrechte terug op enkel de procesnaam (vals alarm: Windows'
+# eigen lsass.exe/services.exe/svchost.exe op een dynamische RPC-poort). .NET's Process.Path
+# (via Get-Process) haalt het pad onderweg op met QueryFullProcessImageName, een Win32-functie
+# die WEL werkt met beperkte rechten (ook voor PPL): dat pad wordt dus enkel geprobeerd als WMI
+# niets gaf, en maar ÉÉN keer per uniek PID (zelfde reden als Win32_Process hierboven: tientallen
+# verbindingen delen vaak hetzelfde proces). Blijft ook dat leeg, dan blijft het pad gewoon leeg
+# (geen fout): PathSource zegt WAAR het pad (niet) vandaan kwam, zodat een onderzoeker en regel
+# R4 het verschil kunnen zien tussen "geen pad gevonden" en "pad niet eens geprobeerd".
+$padInfoPerPid = @{}
+foreach ($procesId in $procesPerPid.Keys) {
+    $wmiPad = $procesPerPid[$procesId].ExecutablePath
+    if ($wmiPad) {
+        $padInfoPerPid[$procesId] = @{ Pad = $wmiPad; Bron = 'WMI' }
+        continue
+    }
+    $procesPad = $null
+    try {
+        $procesInfo = Get-Process -Id $procesId -ErrorAction Stop
+        if ($procesInfo.Path) {
+            $procesPad = $procesInfo.Path
+        }
+    } catch {
+        Write-Verbose "Get-Process voor PID ${procesId} gaf geen pad: $($_.Exception.Message)"
+    }
+    $padInfoPerPid[$procesId] = @{ Pad = $procesPad; Bron = $(if ($procesPad) { 'Proces' } else { 'Onbekend' }) }
+}
+
 $relevanteStates = @('Established', 'Listen', 'SynSent', 'CloseWait', 'TimeWait')
 $ruw = [System.Collections.Generic.List[hashtable]]::new()
 
@@ -171,6 +203,8 @@ foreach ($item in $ruw) {
         $isSpoorVoetafdruk = $true
     }
 
+    $padInfo = $padInfoPerPid[$item.OwningProcess]
+
     [PSCustomObject]@{
         Protocol         = $item.Protocol
         State            = $item.State
@@ -180,7 +214,8 @@ foreach ($item in $ruw) {
         RemotePort       = $item.RemotePort
         OwningProcess    = $item.OwningProcess
         ProcessName      = $(if ($proces) { $proces.Name })
-        ProcessPath      = $(if ($proces) { $proces.ExecutablePath })
+        ProcessPath      = $(if ($padInfo) { $padInfo.Pad })
+        PathSource       = $(if ($padInfo) { $padInfo.Bron } else { 'Onbekend' })
         ProcessCreated   = $procesGemaakt
         IsLoopback       = $isLoopback
         IsPrivateRemote  = $isPrivateRemote

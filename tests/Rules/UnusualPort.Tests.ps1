@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     $script:Map = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Rules\UnusualPort'
 
     function New-NetworkItem {
@@ -101,9 +101,25 @@ Describe 'Regel R4 UnusualPort' {
         $bevindingen[0].Severity | Should -Be 'Kritiek'
     }
 
-    It 'gebruikt SubjectType Process met naam en PID als er geen pad bekend is' {
+    It 'geeft een gewicht-0 Info-signaal (geen Waarschuwing) als het procespad onbekend blijft' {
+        # Niet langer een normale Waarschuwing op basis van enkel de procesnaam: malware kan
+        # zich net zo goed "svchost.exe" noemen (zie Collectors/Network/Collect.ps1 en
+        # Rules/README.md voor de volledige WHY).
         $signalen = @(Invoke-Regel -Network @(New-NetworkItem -ProcessPath $null -ProcessName 'raar.exe' -OwningProcess 4321))
+        $signalen.Count | Should -Be 1
         $signalen[0].SubjectType | Should -Be 'Process'
         $signalen[0].SubjectKey | Should -Be 'raar.exe|4321'
+        $signalen[0].Weight | Should -Be 0
+        $signalen[0].Title | Should -Match 'niet bepaald worden'
+    }
+
+    It 'geeft nog steeds een normale Waarschuwing voor een bekend, niet-Windows pad op een ongebruikelijke poort' {
+        # Regressie-vangnet: de nieuwe "pad onbekend"-afhandeling mag de gewone detectie voor een
+        # ECHT bekend pad niet verzwakken.
+        $signalen = @(Invoke-Regel -Network @(New-NetworkItem -Direction 'Listen' -State 'Listen' -LocalPort 4444 -RemoteAddress $null -RemotePort $null -ProcessPath 'C:\Users\jan\AppData\Roaming\raar.exe'))
+        $signalen.Count | Should -Be 1
+        $signalen[0].SubjectType | Should -Be 'File'
+        $signalen[0].Weight | Should -BeGreaterThan 0
+        $signalen[0].Title | Should -Match 'achterdeur'
     }
 }

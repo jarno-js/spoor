@@ -1,9 +1,15 @@
-BeforeAll {
+﻿BeforeAll {
     $script:Collect = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Collectors\Network\Collect.ps1'
 
     function New-TestProcess {
         param([int]$Id, [string]$Name = 'test.exe', [string]$Path = 'C:\App\test.exe', [datetime]$Created = (Get-Date))
         [PSCustomObject]@{ ProcessId = $Id; Name = $Name; ExecutablePath = $Path; CreationDate = $Created }
+    }
+
+    function New-TestProcessInfo {
+        # Simuleert wat Get-Process teruggeeft: enkel .Path telt hier, net als in Collect.ps1.
+        param([string]$Path = $null)
+        [PSCustomObject]@{ Path = $Path }
     }
 
     function New-TestTcp {
@@ -39,6 +45,51 @@ Describe 'Collector C5 - Network' {
         $item = @(& $script:Collect -Options @{})[0]
         $item.ProcessName | Should -BeNullOrEmpty
         $item.ProcessPath | Should -BeNullOrEmpty
+        $item.PathSource | Should -Be 'Onbekend'
+    }
+
+    It 'markeert een pad uit Win32_Process als PathSource WMI' {
+        Mock -CommandName Get-CimInstance -MockWith { New-TestProcess -Id 1000 -Path 'C:\Program Files\chrome.exe' }
+        Mock -CommandName Get-NetTCPConnection -MockWith { New-TestTcp -State 'Established' -OwningProcess 1000 }
+
+        $item = @(& $script:Collect -Options @{})[0]
+        $item.ProcessPath | Should -Be 'C:\Program Files\chrome.exe'
+        $item.PathSource | Should -Be 'WMI'
+    }
+
+    It 'valt terug op Get-Process.Path als Win32_Process.ExecutablePath leeg is (beveiligd proces, bv. lsass.exe)' {
+        # WMI (Win32_Process.ExecutablePath) geeft GEEN pad voor beveiligde (PPL-)processen:
+        # Get-Process.Path gebruikt QueryFullProcessImageName, dat ook met beperkte rechten werkt.
+        Mock -CommandName Get-CimInstance -MockWith { New-TestProcess -Id 1000 -Name 'lsass.exe' -Path '' }
+        Mock -CommandName Get-NetTCPConnection -MockWith { New-TestTcp -State 'Established' -OwningProcess 1000 }
+        Mock -CommandName Get-Process -MockWith { New-TestProcessInfo -Path 'C:\Windows\System32\lsass.exe' }
+
+        $item = @(& $script:Collect -Options @{})[0]
+        $item.ProcessPath | Should -Be 'C:\Windows\System32\lsass.exe'
+        $item.PathSource | Should -Be 'Proces'
+        Should -Invoke -CommandName Get-Process -Times 1 -Exactly
+    }
+
+    It 'laat het pad leeg (PathSource Onbekend) als ook Get-Process geen pad geeft' {
+        Mock -CommandName Get-CimInstance -MockWith { New-TestProcess -Id 1000 -Name 'lsass.exe' -Path '' }
+        Mock -CommandName Get-NetTCPConnection -MockWith { New-TestTcp -State 'Established' -OwningProcess 1000 }
+        Mock -CommandName Get-Process -MockWith { New-TestProcessInfo -Path '' }
+
+        $item = @(& $script:Collect -Options @{})[0]
+        $item.ProcessPath | Should -BeNullOrEmpty
+        $item.PathSource | Should -Be 'Onbekend'
+    }
+
+    It 'vraagt Get-Process maar ÉÉN keer per uniek PID, ook met meerdere verbindingen van hetzelfde (beveiligde) proces' {
+        Mock -CommandName Get-CimInstance -MockWith { New-TestProcess -Id 1000 -Name 'svchost.exe' -Path '' }
+        Mock -CommandName Get-NetTCPConnection -MockWith {
+            New-TestTcp -State 'Established' -OwningProcess 1000 -RemotePort 443
+            New-TestTcp -State 'Established' -OwningProcess 1000 -RemotePort 8080
+        }
+        Mock -CommandName Get-Process -MockWith { New-TestProcessInfo -Path 'C:\Windows\System32\svchost.exe' }
+
+        @(& $script:Collect -Options @{}) | ForEach-Object { $_.ProcessPath | Should -Be 'C:\Windows\System32\svchost.exe' }
+        Should -Invoke -CommandName Get-Process -Times 1 -Exactly
     }
 
     It 'herkent een privaat en een publiek extern adres' {

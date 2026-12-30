@@ -1,4 +1,4 @@
-# Detectieregels
+﻿# Detectieregels
 
 Een regel beoordeelt verzamelde sporen en geeft **signalen** terug: aanwijzingen dat er iets
 niet klopt. Regels zijn losse bouwstenen: de kern kent er geen enkele bij naam.
@@ -78,6 +78,17 @@ velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
 | R2 | `NewSinceBaseline` | Autostarts of Accounts, en een baseline | Nieuwe of omgeleide autostarts, nieuwe accounts en groepsleden |
 | R3 | `EventLogCleared` | Events | Een gewist logboek (sterke aanwijzing dat sporen gewist zijn), en audit-subcategorieën die uitstaan |
 | R4 | `UnusualPort` | Network | Een uitgaande verbinding of luisterende poort die niet in `AllowedPorts` staat |
+
+**R4 en een onbekend procespad (deel 12).** `Collectors/Network/Collect.ps1` geeft soms geen
+pad voor een proces (`ProcessPath` leeg, `PathSource` `'Onbekend'`): Windows beschermt bepaalde
+processen (PPL: `lsass.exe`, `services.exe`, `wininit.exe`, en bv. `svchost.exe` zodra het
+luistert op een netwerkpoort) tegen de module-informatie die WMI daarvoor nodig heeft, en ook
+`Get-Process.Path` (die intern `QueryFullProcessImageName` gebruikt, en daarmee WEL werkt met
+beperkte rechten) geeft dan soms niets. Zonder pad kan `IgnoreProcessPaths` niet matchen, en de
+procesNAAM alleen is geen betrouwbaar bewijs (malware kan zich net zo goed `svchost.exe` noemen).
+R4 geeft in dat geval daarom GEEN Waarschuwing, enkel een informatief signaal (gewicht 0,
+SubjectType `Process`): zichtbaar bij de bevinding, maar telt niet mee voor Kritiek — dezelfde
+afweging als "onbekend bij VirusTotal" hieronder.
 
 Daarnaast bestaat `RuleId` `VT` (VirusTotal, deel 10): geen map hier, maar een vaste verrijking
 in `Invoke-SpoorComputerAnalysis` (zie `Get-SpoorVirusTotalSignal`) die draait ná alle regels
