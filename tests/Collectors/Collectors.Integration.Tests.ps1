@@ -35,7 +35,20 @@ BeforeAll {
         $Envelop.Message | Should -BeNullOrEmpty
         $Envelop.Status | Should -Be 'OK'
         $Envelop.ItemCount | Should -BeGreaterThan 100
-        $Envelop.Data.Source | Sort-Object -Unique | Should -Be $Bron
+        $bronnen = @($Envelop.Data.Source | Sort-Object -Unique)
+        if ($Bron -eq 'Autoruns') {
+            # Mode Autoruns vult ALTIJD aan met de ingebouwde methode voor de Run/RunOnce-
+            # sleutels en Startup-map van elke aangemelde gebruiker (zie Get-SpoorAutostart
+            # Supplement in Collect.ps1, Fix 5): Autoruns zelf draait via remoting als het
+            # Spoor-account en ziet de HKCU-hive van een ANDERE, echt aangemelde gebruiker
+            # daardoor niet betrouwbaar. 'Builtin' komt dus TERECHT naast 'Autoruns' voor zodra
+            # zo'n aanvullend item gevonden is (bv. een tweede aangemelde gebruiker op deze
+            # testpc) - enkel een bron die geen van beide is, zou op een echte bug wijzen.
+            $bronnen | Should -Contain 'Autoruns'
+            $bronnen | Should -BeIn @('Autoruns', 'Builtin')
+        } else {
+            $bronnen | Should -Be $Bron
+        }
         $dienst = @($Envelop.Data | Where-Object { $_.Category -eq 'Services' -and $_.Entry -eq 'EventLog' })[0]
         # Autoruns toont de DLL die in svchost.exe draait, de ingebouwde methode enkel svchost.exe
         $verwacht = @{ Autoruns = 'wevtsvc\.dll$'; Builtin = 'svchost\.exe$' }

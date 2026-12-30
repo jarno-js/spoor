@@ -45,19 +45,29 @@ $maxPerId = 2000
 if ($Options.Contains('MaxEventsPerId') -and $Options['MaxEventsPerId']) {
     $maxPerId = [int]$Options['MaxEventsPerId']
 }
-$uitgeslotenLogonTypes = @(0, 5)
+# $script: HIER is ESSENTIEEL, niet enkel stijl: dit bestand draait als één groot, ANONIEM
+# scriptblock (zie Get-SpoorCollector/Invoke-SpoorCollectorRun: & $Collector.ScriptBlock), niet
+# als een echt .ps1-BESTAND. Een gewone, ongescopeerde toekenning ($x = ...) op het hoogste
+# niveau van zo'n anoniem scriptblock komt WEL terecht in de eigen (lokale) scope van die ene
+# aanroep, maar NIET in de 'script:'-scope die Test-SpoorEventUitgesloten hieronder leest: dat
+# is, verrassend genoeg, een ANDERE scope. Zonder expliciet $script: op de toekenning zelf geeft
+# Set-StrictMode daar dan ook "cannot be retrieved because it has not been set" - en dat gebeurt
+# bij ELK event, want de SpoorAccountName-controle is daar de EERSTE, onvoorwaardelijke check.
+$script:uitgeslotenLogonTypes = @(0, 5)
 if ($Options.Contains('ExcludeLogonTypes')) {
-    $uitgeslotenLogonTypes = @($Options['ExcludeLogonTypes'])
+    $script:uitgeslotenLogonTypes = @($Options['ExcludeLogonTypes'])
 }
-$uitgeslotenAccounts = @('SYSTEM', 'LOCAL SERVICE', 'NETWORK SERVICE', 'DWM-*', 'UMFD-*', '*$')
+$script:uitgeslotenAccounts = @('SYSTEM', 'LOCAL SERVICE', 'NETWORK SERVICE', 'DWM-*', 'UMFD-*', '*$')
 if ($Options.Contains('ExcludeAccounts')) {
-    $uitgeslotenAccounts = @($Options['ExcludeAccounts'])
+    $script:uitgeslotenAccounts = @($Options['ExcludeAccounts'])
 }
 # Enkel gezet als de kern dit meegaf (zie Invoke-SpoorComputerCollection); zonder (bv. deze
-# collector rechtstreeks aangeroepen) wordt er dan ook niets als Spoor-voetafdruk herkend.
-$spoorAccountNaam = $null
+# collector rechtstreeks aangeroepen) wordt er dan ook niets als Spoor-voetafdruk herkend. Moet
+# ALTIJD gezet worden (ook als de optie ontbreekt, zie de WHY hierboven): anders crasht de EERSTE
+# aanroep van Test-SpoorEventUitgesloten al, voor elk event, ongeacht SpoorAccountName.
+$script:spoorAccountNaam = $null
 if ($Options.Contains('SpoorAccountName') -and $Options['SpoorAccountName']) {
-    $spoorAccountNaam = $Options['SpoorAccountName']
+    $script:spoorAccountNaam = $Options['SpoorAccountName']
 }
 
 # Welke logs/EventId's we lezen, en onder welke (Nederlandse, genormaliseerde) Category.

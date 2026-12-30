@@ -173,3 +173,17 @@ allerlaatste in het script: Spoor vergelijkt ze met het moment waarop de collect
 | C3 | `Accounts` | 40 | nee | Lokale accounts en de leden van lokale groepen |
 | C4 | `Events` | 50 | ja | Aanmeldingen, accountwijzigingen, procesaanmaak, taken, diensten en gewiste logboeken (Security/System), plus de audit-status en loggegevens zelf |
 | C6 | `System` | 90 | nee | Windows-versie, hardware, opstarttijd, tijdzone en klok |
+
+### C2 Autostarts: Mode Autoruns vult altijd aan met Builtin
+
+In Mode `Autoruns` (en `Auto`, als de tool aanwezig is) komt het veld `Source` niet enkel met de
+waarde `'Autoruns'` voor. Autoruns draait via remoting als het Spoor-account (een
+netwerk-aanmelding) en ziet de HKCU-hive van een ANDERE, echt lokaal aangemelde gebruiker
+daardoor niet betrouwbaar. Daarom vult de collector, ook in Mode Autoruns, altijd aan met de
+ingebouwde methode voor net de twee gebruikersgebonden bronnen die dat wel zien (Run/RunOnce en
+de Startup-map van elke aangemelde gebruiker) - die aangevulde items krijgen `Source = 'Builtin'`,
+ontdubbeld op `Key` zodat een item dat Autoruns zelf al correct zag niet dubbel telt. Machine-
+brede bronnen (diensten, taken, HKLM) komen altijd via Autoruns zelf; enkel de twee
+gebruikersgebonden bronnen kunnen dus ooit `'Builtin'` naast `'Autoruns'` opleveren. Zie
+`Get-SpoorAutostartSupplement` in `Collect.ps1`, en `BaselineSourceProperty` hierboven voor hoe
+de baseline hiermee omgaat.

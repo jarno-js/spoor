@@ -141,6 +141,34 @@ Describe 'Collector C4 - Events' {
         { & $script:Collect -Options @{} } | Should -Not -Throw
     }
 
+    It 'crasht niet onder Set-StrictMode zonder SpoorAccountName, ook aangeroepen als scriptblock (zoals Invoke-SpoorCollectorRun doet)' {
+        # Get-SpoorCollector/Invoke-SpoorCollectorRun laden dit bestand NIET via zijn PAD (zoals
+        # $script:Collect hierboven in alle andere tests van dit bestand), maar als TEKST in een
+        # ANONIEM scriptblock (zie Get-SpoorCollector.ps1: [scriptblock]::Create(Get-Content ...))
+        # en roepen dát aan met &. Een gewone, ONGESCOPEERDE toekenning op het hoogste niveau (zoals
+        # $spoorAccountNaam = $null zonder 'script:') komt in zo'n anoniem scriptblock WEL terecht
+        # in de lokale scope van die ene aanroep, maar NIET in de 'script:'-scope die
+        # Test-SpoorEventUitgesloten hieronder leest - verrassend genoeg zijn dat twee andere
+        # scopes. Dit bestand zelf zet StrictMode nergens aan (zie de collectors-conventie:
+        # standalone scripts draaien op de doel-pc in 5.1, niet in de module), dus de crash komt
+        # enkel bovendrijven als de AANROEPER al StrictMode aan heeft staan - en dat is precies
+        # wat er in het echt gebeurt: Invoke-SpoorCollectorRun roept dit scriptblock aan van
+        # BINNEN de Spoor-module, die zelf overal Set-StrictMode -Version Latest zet (zie
+        # memory/Spoor-conventies). Daarom hier expliciet nabootsen. Alle andere tests hierboven
+        # roepen dit bestand via zijn PAD aan, zonder StrictMode in de aanroeper: die hadden deze
+        # echte bug (gevonden via de integratietest op een echt toestel) dus NOOIT kunnen vangen.
+        Mock -CommandName Get-WinEvent -ParameterFilter { $FilterHashtable.LogName -eq 'Security' -and $FilterHashtable.Id -eq 4624 } -MockWith {
+            New-TestEvent -LogName 'Security' -EventId 4624 -Fields @{ TargetUserName = 'jan'; LogonType = '2' }
+        }
+        Set-StrictMode -Version Latest
+        $alsScriptblock = [scriptblock]::Create((Get-Content -LiteralPath $script:Collect -Raw))
+        # $resultaat BUITEN de { } van Should -Not -Throw vullen: die scriptblock draait in zijn
+        # EIGEN scope, dus een toekenning erbinnen zou de $resultaat hier nooit bereiken.
+        { & $alsScriptblock -Options @{} } | Should -Not -Throw
+        $resultaat = @(& $alsScriptblock -Options @{})
+        @($resultaat | Where-Object RecordType -EQ 'Event').Count | Should -Be 1
+    }
+
     It 'geeft AuditStatus-records bij GUID terug' {
         $status = @(& $script:Collect -Options @{} | Where-Object RecordType -EQ 'AuditStatus')
         ($status | Where-Object Guid -EQ '{0CCE9215-69AE-11D9-BED3-505054503030}').Success | Should -Be $true
