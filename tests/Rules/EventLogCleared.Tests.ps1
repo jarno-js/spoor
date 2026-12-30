@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     $script:Map = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Rules\EventLogCleared'
     # Enkel voor de "combineert tot Kritiek"-test: Merge-SpoorSignal zelf heeft zijn eigen
     # tests (Private/Analysis.Tests.ps1); hier gaat het enkel om het samenspel met R3.
@@ -67,9 +67,23 @@ Describe 'Regel R3 EventLogCleared' {
         $signalen[0].SubjectKey | Should -Be 'jan'
     }
 
-    It 'geeft geen signaal zonder account (geen SID, geen naam)' {
-        $events = @(New-EventItem -SubjectUserName $null -SubjectUserSid $null) + (Get-AlleAuditAan)
+    It 'geeft toch een signaal (SubjectType Log, niet Account) als er geen SID en geen naam bekend is' {
+        # Een gewist logboek is ALTIJD verdacht, ook als niet bekend is WIE het deed: dat mag
+        # nooit stilzwijgend vervallen (zie Evaluate.ps1 en Rules/README.md).
+        $events = @(New-EventItem -SubjectUserName $null -SubjectUserSid $null -LogName 'Security') + (Get-AlleAuditAan)
         @(Invoke-Regel -Events $events | Where-Object SubjectType -EQ 'Account') | Should -BeNullOrEmpty
+        $signalen = @(Invoke-Regel -Events $events | Where-Object SubjectType -EQ 'Log' | Where-Object SubjectKey -EQ 'security')
+        $signalen.Count | Should -Be 1
+        $signalen[0].Subject | Should -Be 'Logboek Security'
+        $signalen[0].Weight | Should -Be 4
+        $signalen[0].MitreAttack | Should -Contain 'T1070.001'
+    }
+
+    It 'geeft bij 104 (System) zonder account ook een signaal (SubjectType Log), met hetzelfde gewicht' {
+        $events = @(New-EventItem -LogName 'System' -EventId 104 -SubjectUserName $null -SubjectUserSid $null -Summary 'Logboek Application gewist.') + (Get-AlleAuditAan)
+        $signalen = @(Invoke-Regel -Events $events | Where-Object SubjectType -EQ 'Log' | Where-Object SubjectKey -EQ 'system')
+        $signalen.Count | Should -Be 1
+        $signalen[0].Weight | Should -Be 4
     }
 
     It 'combineert met een R2-signaal over hetzelfde account tot Kritiek (Merge-SpoorSignal)' {

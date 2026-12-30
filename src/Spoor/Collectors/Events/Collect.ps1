@@ -91,14 +91,49 @@ function Get-SpoorEventDataTable {
     $tabel = @{}
     try {
         $xml = [xml]$Gebeurtenis.ToXml()
-        foreach ($veld in @($xml.Event.EventData.Data)) {
-            if ($null -ne $veld -and $veld.Name) {
-                $tabel[$veld.Name] = "$($veld.'#text')"
+        # NIET $xml.Event.EventData (een dynamische ETS-eigenschap): die gooit onder
+        # Set-StrictMode -Version Latest een PropertyNotFoundException zodra <EventData>
+        # gewoon niet bestaat (zoals bij 1102, dat enkel <UserData> heeft) - en dat vat de
+        # catch hieronder dan op als "onleesbaar", waardoor de UserData-fallback nooit bereikt
+        # wordt. Rules/Evaluate.ps1-scripts draaien altijd met StrictMode aan (zie
+        # Rules/README.md), dus dit moet ook werken als een regel deze tabel ooit indirect
+        # zou hergebruiken. SelectSingleNode is een ECHTE .NET-methode (geen ETS-eigenschap)
+        # en geeft bij een ontbrekend element gewoon $null terug, ongeacht StrictMode.
+        # local-name() negeert de xmlns van het event, zodat geen NamespaceManager nodig is.
+        $eventDataNode = $xml.SelectSingleNode("//*[local-name()='EventData']")
+        $datapunten = @()
+        if ($null -ne $eventDataNode) {
+            $datapunten = @($eventDataNode.ChildNodes | Where-Object { $_.NodeType -eq [System.Xml.XmlNodeType]::Element })
+        }
+        if ($datapunten.Count -gt 0) {
+            foreach ($veld in $datapunten) {
+                if ($null -ne $veld -and $veld.Name) {
+                    $tabel[$veld.Name] = "$($veld.'#text')"
+                }
+            }
+        } else {
+            # Sommige events (bv. 1102, "Logboek gewist") bewaren hun velden NIET in EventData,
+            # maar in UserData: één eigen, naar het event genoemd element (bv. LogFileCleared),
+            # met de velden als GEWONE kind-elementen (geen Name-attribuut zoals bij
+            # EventData/Data — de ELEMENTNAAM zelf is hier al de veldnaam). Generiek de kinderen
+            # van het EERSTE UserData-element gebruiken, ongeacht hoe dat element zelf heet: zo
+            # hoeft een later toegevoegd EventId met hetzelfde patroon dit niet opnieuw te fixen.
+            $userDataNode = $xml.SelectSingleNode("//*[local-name()='UserData']")
+            $userDataElement = $null
+            if ($null -ne $userDataNode) {
+                $userDataElement = $userDataNode.FirstChild
+            }
+            if ($null -ne $userDataElement) {
+                foreach ($veld in $userDataElement.ChildNodes) {
+                    if ($veld.NodeType -eq [System.Xml.XmlNodeType]::Element -and $veld.LocalName) {
+                        $tabel[$veld.LocalName] = "$($veld.InnerText)"
+                    }
+                }
             }
         }
     } catch {
-        # Geen (leesbare) EventData: de aanroeper vult dan gewoon minder velden in, geen fout
-        Write-Verbose -Message "Geen leesbare EventData: $($_.Exception.Message)"
+        # Geen (leesbare) EventData/UserData: de aanroeper vult dan gewoon minder velden in, geen fout
+        Write-Verbose -Message "Geen leesbare EventData/UserData: $($_.Exception.Message)"
     }
     return $tabel
 }

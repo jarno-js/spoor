@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     $script:Collect = Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Collectors\Events\Collect.ps1'
 
     # Bouwt een nepevent met een ToXml() die écht XML teruggeeft (met Data-velden bij naam, zoals
@@ -15,6 +15,18 @@ BeforeAll {
         $xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>$EventId</EventID></System><EventData>$dataXml</EventData></Event>"
         $event = [PSCustomObject]@{ TimeCreated = $TimeCreated; LogName = $LogName; Id = $EventId; RecordId = $RecordId; Message = $Message }
         $event | Add-Member -MemberType ScriptMethod -Name ToXml -Value ([scriptblock]::Create("'$($xml -replace "'", "''")'").GetNewClosure()) -Force
+        return $event
+    }
+
+    # Bouwt een nepevent rond een ECHTE, opgeslagen event-XML (zie tests\Collectors\Fixtures):
+    # in tegenstelling tot New-TestEvent hierboven (die altijd zelf EventData opbouwt) test dit
+    # ook de vorm van het event zelf, niet enkel de velden erin. Zie Event-1102-LogCleared.xml
+    # voor de WHY: 1102 bewaart zijn velden in UserData, niet in EventData.
+    function New-TestEventFromFixture {
+        param([string]$FixtureFile, [string]$LogName, [int]$EventId, [int64]$RecordId = 1, [datetime]$TimeCreated = (Get-Date).ToUniversalTime())
+        $xmlTekst = Get-Content -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "Fixtures\$FixtureFile") -Raw
+        $event = [PSCustomObject]@{ TimeCreated = $TimeCreated; LogName = $LogName; Id = $EventId; RecordId = $RecordId; Message = 'Een Nederlandse boodschap die de collector moet negeren.' }
+        $event | Add-Member -MemberType ScriptMethod -Name ToXml -Value ([scriptblock]::Create("'$($xmlTekst -replace "'", "''")'").GetNewClosure()) -Force
         return $event
     }
 }
@@ -80,6 +92,18 @@ Describe 'Collector C4 - Events' {
         $event[0].SubjectUserName | Should -Be 'jan'
         $event[0].SubjectUserSid | Should -Be 'S-1-5-21-1-1001'
         $event[0].Summary | Should -Match 'Security'
+    }
+
+    It 'leest bij een ECHTE 1102-gebeurtenis (UserData/LogFileCleared) het account uit UserData, niet EventData' {
+        Mock -CommandName Get-WinEvent -ParameterFilter { $FilterHashtable.LogName -eq 'Security' -and $FilterHashtable.Id -eq 1102 } -MockWith {
+            New-TestEventFromFixture -FixtureFile 'Event-1102-LogCleared.xml' -LogName 'Security' -EventId 1102 -RecordId 123456
+        }
+        $event = @(& $script:Collect -Options @{} | Where-Object Category -EQ 'LogCleared')
+        $event.Count | Should -Be 1
+        $event[0].SubjectUserName | Should -Be 'jan'
+        $event[0].SubjectUserSid | Should -Be 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+        $event[0].Summary | Should -Match 'Security'
+        $event[0].Summary | Should -Match 'jan'
     }
 
     It 'leest bij 104 het gewiste logboek uit Channel (geen SID-veld)' {

@@ -54,7 +54,7 @@ Wijzig niets in `$Context`: andere regels krijgen dezelfde items.
 | Veld | Betekenis |
 |------|-----------|
 | `RuleId` | De `Id` van de regel. |
-| `SubjectType` | `File`, `Account`, `Autostart`, `Process` of `Log`. `Log` is enkel voor signalen over het logboek/de auditinstellingen zelf (bv. "auditing staat uit"), niet over een gebeurtenis die erin staat — die hoort bij `Account` (wie deed het). |
+| `SubjectType` | `File`, `Account`, `Autostart`, `Process` of `Log`. `Log` is voor signalen over het logboek/de auditinstellingen zelf (bv. "auditing staat uit"), niet over een gebeurtenis die erin staat — die hoort bij `Account` (wie deed het). Uitzondering: een gewist logboek (R3) waarvan het account onbekend bleef heeft geen account om naar te verwijzen, en wordt dan ook `Log` (zie R3 hieronder) — dat signaal mag namelijk nooit stilzwijgend vervallen, enkel omdat er toevallig geen account bekend is. |
 | `SubjectKey` | Waar het over gaat, genormaliseerd: bij `File` het volledige pad in kleine letters zonder `\\?\`, bij `Account` de SID. |
 | `Subject` | Optioneel. Leesbare naam, bv. het pad met hoofdletters of de accountnaam. |
 | `Title`, `Detail` | Korte titel en uitleg. |
@@ -78,6 +78,16 @@ velden `ImagePath` of `ExecutablePath`, `Signer`, `SignatureStatus` en `Sha256`.
 | R2 | `NewSinceBaseline` | Autostarts of Accounts, en een baseline | Nieuwe of omgeleide autostarts, nieuwe accounts en groepsleden |
 | R3 | `EventLogCleared` | Events | Een gewist logboek (sterke aanwijzing dat sporen gewist zijn), en audit-subcategorieën die uitstaan |
 | R4 | `UnusualPort` | Network | Een uitgaande verbinding of luisterende poort die niet in `AllowedPorts` staat |
+
+**R3 en een onbekend account (deel 12).** Event 1102 (Security) bewaart zijn velden in
+`UserData`, niet in `EventData` (zie `Collectors/Events/Collect.ps1`); zonder dat te lezen bleven
+`SubjectUserName`/`SubjectUserSid` altijd leeg en gaf R3 voor een gewist logboek *geen enkel*
+signaal. Dat was dubbel fout: een gewist logboek is op zich al verdacht, ONGEACHT wie het deed,
+en net "geen account bekend" zou voor wie zijn sporen wil wissen het makkelijkste pad zijn om
+ook zelf onvindbaar te blijven. R3 slaat een gewist logboek daarom NOOIT meer over: is het account
+bekend, dan zoals voorheen (`SubjectType` `Account`, sleutel de SID); is dat niet bekend (bv. bij
+event 104, dat geen account-veld heeft), dan wordt het logboek zelf het onderwerp (`SubjectType`
+`Log`, sleutel de logboeknaam), met hetzelfde gewicht.
 
 **R4 en een onbekend procespad (deel 12).** `Collectors/Network/Collect.ps1` geeft soms geen
 pad voor een proces (`ProcessPath` leeg, `PathSource` `'Onbekend'`): Windows beschermt bepaalde

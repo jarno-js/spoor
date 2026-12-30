@@ -67,30 +67,39 @@ foreach ($item in ($events | Where-Object { $_.RecordType -eq 'Event' -and $_.Ca
     # SubjectUserSid is de SID van wie het logboek wiste: met SID als SubjectKey combineert dit
     # vanzelf met een ander signaal over datzelfde account (bv. R2, zie DESCRIPTION hierboven).
     # Event 104 (System, Microsoft-Windows-Eventlog) heeft GEEN SID-veld in zijn schema (enkel
-    # 1102, de Security-audit zelf, heeft dat); val dan terug op de naam, en bij een echt
-    # onbekend account liever geen signaal dan een zinloze sleutel.
+    # 1102, de Security-audit zelf, heeft dat); val dan terug op de naam.
     $sleutel = $item.SubjectUserSid
     if (-not $sleutel) {
         $sleutel = $item.SubjectUserName
     }
-    if (-not $sleutel) {
-        continue
-    }
 
-    $account = $item.SubjectUserName
-    if (-not $account) {
-        $account = $sleutel
-    }
     $tijdTekst = $item.TimeCreatedUtc
     if ($tijdTekst -is [datetime]) {
         $tijdTekst = $tijdTekst.ToUniversalTime().ToString('o')
     }
 
-    New-Signal -Type 'Account' -Sleutel $sleutel -Onderwerp $account `
-        -Titel "Logboek $($item.LogName) gewist door $account op $tijdTekst" `
-        -Detail "Event $($item.EventId) in $($item.LogName): $($item.Summary)" `
-        -Bewijs @{ CollectorId = 'C4'; Key = $item.Key } `
-        -Tijd $item.TimeCreatedUtc
+    if ($sleutel) {
+        $account = $item.SubjectUserName
+        if (-not $account) {
+            $account = $sleutel
+        }
+        New-Signal -Type 'Account' -Sleutel $sleutel -Onderwerp $account `
+            -Titel "Logboek $($item.LogName) gewist door $account op $tijdTekst" `
+            -Detail "Event $($item.EventId) in $($item.LogName): $($item.Summary)" `
+            -Bewijs @{ CollectorId = 'C4'; Key = $item.Key } `
+            -Tijd $item.TimeCreatedUtc
+    } else {
+        # GEEN account/SID bekend (bv. het veld kon niet gelezen worden, of een EventId zonder
+        # subject-veld) mag een gewist logboek NOOIT stilzwijgend laten vallen: dat zou net het
+        # makkelijkste pad zijn voor wie zijn eigen sporen wil wissen (ook zijn account onvindbaar
+        # maken). Zonder account is het logboek zelf het onderwerp, niet een account: SubjectType
+        # wordt dan 'Log' (zie Rules/README.md), met hetzelfde gewicht als hierboven.
+        New-Signal -Type 'Log' -Sleutel "$($item.LogName)".ToLowerInvariant() -Onderwerp "Logboek $($item.LogName)" `
+            -Titel "Logboek $($item.LogName) gewist (account onbekend) op $tijdTekst" `
+            -Detail "Event $($item.EventId) in $($item.LogName): $($item.Summary)" `
+            -Bewijs @{ CollectorId = 'C4'; Key = $item.Key } `
+            -Tijd $item.TimeCreatedUtc
+    }
 }
 
 # --------------------------------------------------------------- Audit-subcategorie uit
