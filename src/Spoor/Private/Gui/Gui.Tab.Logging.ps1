@@ -15,8 +15,8 @@
             }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             Start-SpoorGuiAction -BusyText 'Loggingstatus wordt opgehaald...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Log)
-                & $Log "Get-SpoorLoggingStatus voor: $($Computers -join ', ')"
+                param($ConfigPath, $Computers)
+                Write-SpoorLog -Message "Get-SpoorLoggingStatus voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 Get-SpoorLoggingStatus -ConfigPath $ConfigPath -ComputerName $Computers
             } -OnComplete {
                 param($Resultaat, $Fout)
@@ -40,8 +40,8 @@
             if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             Start-SpoorGuiAction -BusyText 'Logging wordt aangezet...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Log)
-                & $Log "Enable-SpoorLogging voor: $($Computers -join ', ')"
+                param($ConfigPath, $Computers)
+                Write-SpoorLog -Message "Enable-SpoorLogging voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 Enable-SpoorLogging -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false
             } -OnComplete {
                 param($Resultaat, $Fout)
@@ -62,8 +62,8 @@
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             if (-not (Confirm-SpoorGuiAction -Message 'De audit-/logboekinstellingen worden teruggezet naar de oorspronkelijke waarde.' -ComputerName $computers)) { return }
             Start-SpoorGuiAction -BusyText 'Logging wordt teruggedraaid...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Log)
-                & $Log "Disable-SpoorLogging voor: $($Computers -join ', ')"
+                param($ConfigPath, $Computers)
+                Write-SpoorLog -Message "Disable-SpoorLogging voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 Disable-SpoorLogging -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false
             } -OnComplete {
                 param($Resultaat, $Fout)

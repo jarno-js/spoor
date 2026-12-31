@@ -16,12 +16,12 @@
             $c.DgPrerequisite.ItemsSource = $null
             $c.DgConnection.ItemsSource = $null
             Start-SpoorGuiAction -BusyText 'Vereisten en verbindingen worden gecontroleerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault:($computers.Count -gt 0) -Action {
-                param($ConfigPath, $Computers, $Log)
-                & $Log 'Test-SpoorPrerequisite wordt uitgevoerd...'
+                param($ConfigPath, $Computers)
+                Write-SpoorLog -Message 'Test-SpoorPrerequisite wordt uitgevoerd...' -Level 'Info' -Component 'Gui'
                 $prereq = @(Test-SpoorPrerequisite -ConfigPath $ConfigPath)
                 $verbinding = @()
                 if ($Computers.Count -gt 0) {
-                    & $Log "Test-SpoorConnection wordt uitgevoerd voor: $($Computers -join ', ')"
+                    Write-SpoorLog -Message "Test-SpoorConnection wordt uitgevoerd voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                     $verbinding = @(Test-SpoorConnection -ConfigPath $ConfigPath -ComputerName $Computers)
                 }
                 [PSCustomObject]@{ Prerequisite = $prereq; Connection = $verbinding }

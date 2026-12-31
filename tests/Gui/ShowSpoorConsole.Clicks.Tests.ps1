@@ -88,14 +88,21 @@ Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $scri
 
         # Start-SpoorGuiAction NIET laten doen alsof ze dat niet is: ze bestaat wel degelijk
         # (en wordt dus ook getest door de andere knoppen hieronder gewoon aan te roepen), maar
-        # haar ECHTE, nieuwe-runspace-mechanisme wordt hier vervangen door een synchrone
-        # uitvoering in dit proces (zie de WAAROM-uitleg bovenaan dit bestand).
+        # haar ECHTE, thread-job-mechanisme wordt hier vervangen door een synchrone uitvoering
+        # in dit proces (zie de WAAROM-uitleg bovenaan dit bestand): een echte Start-ThreadJob
+        # zou de mocks hieronder (-ModuleName Spoor) onbereikbaar maken, want ze doet zelf een
+        # Import-Module -Force van de ECHTE module.
+        #
+        # @(...): de echte Start-SpoorGuiAction geeft $Resultaat ALTIJD als array door (alle
+        # verzamelde pipeline-items, niet enkel de laatste - zie de WAAROM-uitleg in
+        # Gui.BackgroundAction.ps1), dus deze mock doet hetzelfde, anders zouden bestaande
+        # OnComplete-afhandelaars die $Resultaat als array doorgeven (Where-Object/ForEach-Object)
+        # hier iets anders krijgen dan in de echte GUI.
         Mock -ModuleName Spoor -CommandName Start-SpoorGuiAction -MockWith {
-            $log = { param($Bericht) }
             $resultaat = $null
             $fout = $null
             try {
-                $resultaat = & $Action @ArgumentList $log
+                $resultaat = @(& $Action @ArgumentList)
             } catch {
                 $fout = $_
             }

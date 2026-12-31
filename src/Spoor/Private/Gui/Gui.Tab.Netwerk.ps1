@@ -147,11 +147,14 @@ function Initialize-SpoorGuiNetworkTab {
                 return
             }
             Start-SpoorGuiAction -BusyText "$pcNaam opnieuw registreren..." -ArgumentList @($config.ConfigPath, $pcNaam, $registratiePadDialoog.SelectedPath) -RequiresVault -Action {
-                param($ConfigPath, $PcNaam, $RegistrationPath, $Log)
+                param($ConfigPath, $PcNaam, $RegistrationPath)
                 $commando = Get-SpoorEnvironmentCommand -Environment (Get-SpoorConfig -Path $ConfigPath).Environment -Operation 'Unregister'
                 & $commando -Config (Get-SpoorConfig -Path $ConfigPath) -ComputerName $PcNaam -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-                & $Log "Oude registratie van $PcNaam verwijderd (indien aanwezig)."
-                Register-SpoorClient -ConfigPath $ConfigPath -RegistrationPath $RegistrationPath -ComputerName $PcNaam -Confirm:$false
+                Write-SpoorLog -Message "Oude registratie van $PcNaam verwijderd (indien aanwezig)." -Level 'Info' -Component 'Gui'
+                # $null = ...: Register-SpoorClient geeft zelf ook een PSCustomObject terug; die
+                # moet hier NIET meelekken naar de pipeline, anders zou $Resultaat hieronder een
+                # 2-elementenarray worden ([dat object, $PcNaam]) in plaats van enkel $PcNaam.
+                $null = Register-SpoorClient -ConfigPath $ConfigPath -RegistrationPath $RegistrationPath -ComputerName $PcNaam -Confirm:$false
                 # $PcNaam als laatste statement: wordt $Resultaat in de OnComplete hieronder, zodat
                 # die $pcNaam niet via .GetNewClosure() hoeft te vangen (zie de WAAROM-uitleg
                 # hierboven).
@@ -167,8 +170,8 @@ function Initialize-SpoorGuiNetworkTab {
 
                 # Stap 4: verbindingstest
                 Start-SpoorGuiAction -BusyText "Verbinding met $pcNaam testen..." -ArgumentList @($script:SpoorGui.Config.ConfigPath, $pcNaam) -RequiresVault -Action {
-                    param($ConfigPath, $PcNaam, $Log)
-                    & $Log "Stap 4/4: Test-SpoorConnection voor $PcNaam..."
+                    param($ConfigPath, $PcNaam)
+                    Write-SpoorLog -Message "Stap 4/4: Test-SpoorConnection voor $PcNaam..." -Level 'Info' -Component 'Gui'
                     Test-SpoorConnection -ConfigPath $ConfigPath -ComputerName $PcNaam
                 } -OnComplete {
                     param($TestResultaat, $TestFout)

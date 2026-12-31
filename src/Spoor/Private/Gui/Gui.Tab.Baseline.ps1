@@ -42,8 +42,8 @@ function Initialize-SpoorGuiBaselineTab {
             if (-not (Confirm-SpoorGuiAction -Message 'Een nieuwe baseline vervangt een bestaande baseline van deze pc(s) (na bevestiging per pc als die al bestaat).' -ComputerName $computers)) { return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             Start-SpoorGuiAction -BusyText 'Baseline wordt genomen (dit kan enkele minuten duren)...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Log)
-                & $Log "New-SpoorBaseline voor: $($Computers -join ', ')"
+                param($ConfigPath, $Computers)
+                Write-SpoorLog -Message "New-SpoorBaseline voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 New-SpoorBaseline -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false
             } -OnComplete {
                 param($Resultaat, $Fout)

@@ -98,8 +98,8 @@ function Initialize-SpoorGuiBevindingenTab {
     $c.BtnCheckEvidence.Add_Click({
             if (-not $script:SpoorGui.SelectedRun) { Show-SpoorGuiMessage -Message 'Kies eerst een run.' -Icon 'Warning'; return }
             Start-SpoorGuiAction -BusyText 'Bewijspakket wordt gecontroleerd...' -ArgumentList @($script:SpoorGui.SelectedRun) -Action {
-                param($RunPath, $Log)
-                & $Log "Test-SpoorEvidencePackage voor '$RunPath'..."
+                param($RunPath)
+                Write-SpoorLog -Message "Test-SpoorEvidencePackage voor '$RunPath'..." -Level 'Info' -Component 'Gui'
                 Test-SpoorEvidencePackage -Path $RunPath
             } -OnComplete {
                 param($Resultaat, $Fout)

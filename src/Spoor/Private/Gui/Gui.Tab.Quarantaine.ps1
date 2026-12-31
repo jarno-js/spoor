@@ -9,8 +9,8 @@
     if ($computers.Count -eq 0) { return }
     if (-not (Request-SpoorGuiVaultUnlock)) { return }
     Start-SpoorGuiAction -BusyText 'Quarantainestatus wordt opgehaald...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-        param($ConfigPath, $Computers, $Log)
-        & $Log "Get-SpoorContainmentStatus voor: $($Computers -join ', ')"
+        param($ConfigPath, $Computers)
+        Write-SpoorLog -Message "Get-SpoorContainmentStatus voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
         Get-SpoorContainmentStatus -ConfigPath $ConfigPath -ComputerName $Computers
     } -OnComplete {
         param($Resultaat, $Fout)
@@ -52,8 +52,8 @@ function Initialize-SpoorGuiQuarantaineTab {
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             $reden = $c.TxtIsolateReason.Text
             Start-SpoorGuiAction -BusyText 'Pc(s) worden geïsoleerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers, $reden) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Reden, $Log)
-                & $Log "Invoke-SpoorContainment -Isolate voor: $($Computers -join ', ')"
+                param($ConfigPath, $Computers, $Reden)
+                Write-SpoorLog -Message "Invoke-SpoorContainment -Isolate voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 Invoke-SpoorContainment -ConfigPath $ConfigPath -ComputerName $Computers -Isolate -Reason $Reden -Confirm:$false
             } -OnComplete {
                 param($Resultaat, $Fout)
@@ -74,8 +74,8 @@ function Initialize-SpoorGuiQuarantaineTab {
             if (-not (Confirm-SpoorGuiAction -Message 'De isolatie wordt opgeheven: de pc krijgt weer normale netwerktoegang.' -ComputerName $computers)) { return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             Start-SpoorGuiAction -BusyText 'Isolatie wordt opgeheven...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Log)
-                & $Log "Undo-SpoorContainment voor: $($Computers -join ', ')"
+                param($ConfigPath, $Computers)
+                Write-SpoorLog -Message "Undo-SpoorContainment voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 Undo-SpoorContainment -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false
             } -OnComplete {
                 param($Resultaat, $Fout)

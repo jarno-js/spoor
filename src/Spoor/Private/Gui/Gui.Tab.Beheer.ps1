@@ -61,8 +61,8 @@
             }
             $doel = $c.TxtPackageDestination.Text
             Start-SpoorGuiAction -BusyText 'Clientpakket wordt gemaakt...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $doel) -Action {
-                param($ConfigPath, $Destination, $Log)
-                & $Log "New-SpoorClientPackage naar '$Destination'..."
+                param($ConfigPath, $Destination)
+                Write-SpoorLog -Message "New-SpoorClientPackage naar '$Destination'..." -Level 'Info' -Component 'Gui'
                 New-SpoorClientPackage -ConfigPath $ConfigPath -Destination $Destination -Force -Confirm:$false
                 # $Destination als laatste statement: wordt $Resultaat in de OnComplete hieronder,
                 # zodat die niet via .GetNewClosure() over $doel hoeft te sluiten (dat zou private
@@ -97,8 +97,8 @@
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             $registratiePad = $c.TxtRegistrationPath.Text
             Start-SpoorGuiAction -BusyText 'Pc(s) worden geregistreerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $registratiePad, $computers) -RequiresVault -Action {
-                param($ConfigPath, $RegistrationPath, $Computers, $Log)
-                & $Log "Register-SpoorClient voor: $($Computers -join ', ')"
+                param($ConfigPath, $RegistrationPath, $Computers)
+                Write-SpoorLog -Message "Register-SpoorClient voor: $($Computers -join ', ')" -Level 'Info' -Component 'Gui'
                 Register-SpoorClient -ConfigPath $ConfigPath -RegistrationPath $RegistrationPath -ComputerName $Computers -Confirm:$false
             } -OnComplete {
                 param($Resultaat, $Fout)
@@ -120,9 +120,9 @@
             # (Remove-Secret): heeft de kluis dus ontgrendeld nodig, net als Register-SpoorClient.
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             Start-SpoorGuiAction -BusyText 'Registratie wordt verwijderd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
-                param($ConfigPath, $Computers, $Log)
+                param($ConfigPath, $Computers)
                 foreach ($naam in $Computers) {
-                    & $Log "Unregister-SpoorClient voor $naam..."
+                    Write-SpoorLog -Message "Unregister-SpoorClient voor $naam..." -Level 'Info' -Component 'Gui'
                     Unregister-SpoorClient -ConfigPath $ConfigPath -ComputerName $naam -Confirm:$false
                 }
             } -OnComplete {

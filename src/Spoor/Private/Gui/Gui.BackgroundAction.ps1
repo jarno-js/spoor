@@ -1,86 +1,83 @@
 ﻿function Start-SpoorGuiAction {
     <#
     .SYNOPSIS
-        Voert $Action uit in een eigen achtergrond-runspace, zodat het venster niet bevriest.
+        Voert $Action uit in een eigen thread job, zodat het venster niet bevriest.
 
     .DESCRIPTION
-        Importeert de Spoor-module opnieuw in een NIEUWE runspace (dezelfde reden als
-        Invoke-SpoorParallelCollection.ps1: een nieuwe runspace deelt de sessiestatus van de
-        module niet) en voert $Action daar asynchroon uit (BeginInvoke). Een
-        System.Collections.Concurrent.ConcurrentQueue verzamelt logregels die $Action zelf via
-        de meegegeven Log-scriptblock-parameter kan schrijven; een DispatcherTimer op de UI-
-        thread leegt die wachtrij elke 150 ms in het logvenster en controleert of de actie klaar
-        is. Zo blijft al het WPF-werk (ook het aanpassen van TxtLog) in de hoofdthread: WPF-
-        besturingselementen mogen enkel vanuit hun eigen thread aangeraakt worden, en de
-        DispatcherTimer-tik draait altijd op diezelfde thread als waarop hij gestart werd.
+        OP BASIS VAN START-THREADJOB (zoals Invoke-SpoorParallelCollection.ps1, aantoonbaar
+        werkend), NIET van een los [runspacefactory]::CreateRunspace()/[powershell]::Create()-
+        paar: een eerdere versie van deze functie gebruikte dat laatste rechtstreeks, en op een
+        echte laptop bleef "Alles controleren" daar na de eerste logregel >90 s zonder enige
+        verdere terugkoppeling hangen, terwijl exact dezelfde reeks aanroepen (Import-Module,
+        Unlock-SecretStore, Test-SpoorPrerequisite, Test-SpoorConnection) in een kale
+        runspace/powershell-combinatie buiten de GUI in enkele seconden klaar was. De precieze
+        oorzaak van dat verschil in die ene opstelling is nooit helemaal teruggevonden; in plaats
+        van daarnaar te blijven zoeken, is de hele achtergrondmechaniek overgezet naar
+        Start-ThreadJob, dat elders in deze module (parallel verzamelen) al bewezen betrouwbaar
+        is en bovendien ingebouwde, NIET-blokkerende annulering (StopJobAsync) en standaard
+        stream-afhandeling (Receive-Job) meebrengt.
 
-        KLUIS IN DE ACHTERGROND-RUNSPACE: als de kluis deze sessie al ontgrendeld werd
-        (Request-SpoorGuiVaultUnlock, VOOR deze functie aangeroepen), wordt het bewaarde
-        SecureString-wachtwoord ($script:SpoorGui.VaultPassword) hier opnieuw meegegeven aan de
-        NIEUWE runspace, die de kluis daar ZELF nog eens ontgrendelt vóór $Action start. Een
-        kersverse runspace importeert de module helemaal opnieuw (zie hierboven); SecretStore's
-        "ontgrendeld"-status wordt NIET gegarandeerd gedeeld tussen runspaces in hetzelfde proces
-        (dat hangt af van hoe SecretManagement/SecretStore dat intern bijhoudt), en nogmaals
-        ontgrendelen terwijl de kluis al open is, is onschadelijk. Zonder dit zou een actie die de
-        kluis nodig heeft (bv. Enable-SpoorLogging) ONZICHTBAAR blijven hangen in de achtergrond-
-        runspace, net als wanneer een achtergrondthread zelf om het wachtwoord zou vragen.
+        MODULE IN DE JOB: Start-ThreadJob geeft de thread een NIEUWE runspace die de module niet
+        kent; $werkScript importeert Spoor daar zelf opnieuw (-Force). $Action zelf is een
+        private-functie-aanroeper die, om dezelfde reden als Invoke-SpoorParallelCollection.ps1,
+        via het MODULEOBJECT uitgevoerd wordt (& $module { ... }): dat is exact het mechanisme
+        waarmee Pester's InModuleScope een private functie bereikt, hier toegepast in een echte
+        thread in plaats van in een test.
 
-        -RequiresVault: de aanroeper geeft dit op wanneer $Action credentials uit de kluis nodig
-        heeft (en dus zelf al Request-SpoorGuiVaultUnlock aanriep VOOR deze functie). Dit is een
-        VANGNET, geen vervanging van die aanroep: als $script:SpoorGui.VaultPassword toch leeg is
-        op het moment dat de achtergrond-runspace start (bv. een vergeten Request-
-        SpoorGuiVaultUnlock, of de gebruiker annuleerde die dialoog zonder dat de aanroeper
-        nadien stopte), geeft de runspace METEEN een duidelijke fout in plaats van $Action uit te
-        voeren en te laten hangen op een SecretStore-prompt die in die achtergrond-runspace nooit
-        beantwoord kan worden (dezelfde reden als hierboven: nooit zelf om het wachtwoord vragen
-        vanuit een achtergrondthread).
+        KLUIS IN DE JOB: als de kluis deze sessie al ontgrendeld werd (Request-
+        SpoorGuiVaultUnlock, VOOR deze functie aangeroepen), wordt het bewaarde SecureString-
+        wachtwoord ($script:SpoorGui.VaultPassword) meegegeven aan de job, die de kluis daar ZELF
+        nog eens ontgrendelt vóór $Action start (dezelfde SecureString, geen platte tekst). Een
+        nieuwe job-runspace deelt de sessiestatus van de module niet; SecretStore's "ontgrendeld"-
+        status wordt niet gegarandeerd gedeeld tussen runspaces in hetzelfde proces, en nogmaals
+        ontgrendelen terwijl de kluis al open is, is onschadelijk. -RequiresVault is een VANGNET:
+        als $Action credentials nodig heeft maar er toch geen wachtwoord is, geeft de job METEEN
+        een duidelijke fout in plaats van te hangen op een SecretStore-prompt die daar nooit
+        beantwoord kan worden.
 
-        $Action krijgt ÉÉN extra, laatste argument: een scriptblock waarmee ze zelf een logregel
-        kan enqueuen (bv. "& $Log 'Bezig met PC-01...'"). $Action mag zelf NOOIT om het
-        kluiswachtwoord vragen en mag geen enkel WPF-besturingselement rechtstreeks aanraken.
+        LIVE VOORTGANG, GEEN APARTE Log-PARAMETER MEER: $Action krijgt NIET langer een
+        scriptblock-parameter om zelf expliciet te "loggen" - in plaats daarvan leest de
+        DispatcherTimer-tik hieronder bij elke tik de Information-, Warning-, Verbose- en
+        Error-stream-records van de job (Receive-Job ... *>&1, dat alle stromen samenvoegt in
+        aanroepvolgorde) en toont ze meteen in het logvenster. Write-SpoorLog schrijft Info al via
+        Write-Information (zie Write-SpoorLog.ps1), dus elke functie die $Action aanroept (of
+        $Action zelf) hoeft enkel normaal Write-SpoorLog/Write-Information/Write-Warning te
+        gebruiken om voortgang te tonen - precies wat Test-SpoorPrerequisite en de andere
+        aangeroepen functies nu ook doen.
 
-        GEEN NESTED FUNCTIES, GEEN .GetNewClosure(): deze functie (en alle andere GUI-
-        hulpfuncties) is een echte, private modulefunctie - zie de WAAROM-uitleg in
-        Write-SpoorGuiLog. De DispatcherTimer's Add_Tick-scriptblock hieronder heeft toegang
-        nodig tot $async/$ps/$runspace/$OnComplete/$logWachtrij, die bij DEZE ene aanroep van
-        Start-SpoorGuiAction horen (er kan meerdere keren na elkaar een actie gestart worden,
-        telkens met haar eigen runspace/timer). Dat lijkt een klassiek geval voor
-        .GetNewClosure(), MAAR: .GetNewClosure() bindt een scriptblock aan een NIEUWE, GEÏSOLEERDE
-        DYNAMISCHE MODULE die de huidige variabelen kopieert - private Spoor-functies (Write-
-        SpoorGuiLog, Set-SpoorGuiBusy) bestaan in DIE module niet, ook al wordt het scriptblock
-        verder gewoon normaal aangeroepen (zelfs synchroon, niet enkel als latere gebeurtenis).
-        Bewijs (vers proces, geen Spoor-module nodig):
-            $m = New-Module -Name Proef -ScriptBlock {
-                function Priv { 'priv ok' }
-                function Pub { $x = 1; & ({ "x=$x"; Priv }.GetNewClosure()) }
-                Export-ModuleMember -Function Pub
-            }
-            Import-Module $m; Pub
-            # x=1
-            # Priv: The term 'Priv' is not recognized ...
-        Daarom staat de nodige toestand hier op $timer.Tag (een PSCustomObject), en leest de
-        Add_Tick-handler die terug via param($sender, $e)/$sender.Tag (voor een DispatcherTimer
-        is $sender de timer zelf) - GEEN closure, dus de handler blijft gewoon aan DEZE module
-        gebonden en kan Write-SpoorGuiLog/Set-SpoorGuiBusy/enz. altijd aanroepen.
+        GEEN NESTED FUNCTIES, GEEN .GetNewClosure() voor iets dat een private Spoor-functie
+        aanroept (zie de WAAROM-uitleg in Write-SpoorGuiLog: .GetNewClosure() bindt een
+        scriptblock aan een NIEUWE, geïsoleerde dynamische module waarin private functies niet
+        bestaan). De toestand die de Tick-handler nodig heeft (de job, OnComplete, wanneer de
+        actie startte, de time-out, of de gebruiker al annuleerde) staat daarom op $timer.Tag EN
+        (dezelfde PSCustomObject-referentie) op $script:SpoorGui.CurrentActionState, zodat
+        Initialize-SpoorGuiActionInfrastructure's Annuleren-knop die kan markeren zonder zelf de
+        Tick-handler te moeten kennen.
 
     .PARAMETER Action
-        De uit te voeren code. Laatste parameter is altijd de Log-scriptblock.
+        De uit te voeren code (een private-functie-aanroeper is toegestaan: ze draait via het
+        moduleobject). Krijgt $ArgumentList als positionele argumenten, verder niets.
 
     .PARAMETER ArgumentList
-        De argumenten voor $Action, VOOR de automatisch toegevoegde Log-scriptblock.
+        De argumenten voor $Action.
 
     .PARAMETER OnComplete
         Scriptblock, aangeroepen op de UI-thread met ($Resultaat, $Fout) zodra de actie klaar is
-        (ook bij een fout: dan is $Resultaat $null en $Fout gezet).
+        (ook bij een fout, een time-out of een annulering: dan is $Resultaat $null en $Fout
+        gezet, behalve bij een annulering door de gebruiker zelf, waar ook $Fout leeg blijft).
 
     .PARAMETER BusyText
         Tekst in de statusbalk terwijl de actie loopt.
 
     .PARAMETER RequiresVault
-        Geeft op dat $Action credentials uit de kluis nodig heeft. Zie de WAAROM-uitleg
-        hierboven: een vangnet, geen vervanging van Request-SpoorGuiVaultUnlock vóór deze aanroep.
+        Geeft op dat $Action credentials uit de kluis nodig heeft. Een vangnet, geen vervanging
+        van Request-SpoorGuiVaultUnlock vóór deze aanroep (zie hierboven).
+
+    .PARAMETER TimeoutSeconds
+        Hoelang een actie hoogstens mag lopen vóór ze zelf (StopJobAsync, net als Annuleren)
+        afgebroken wordt. Standaard 10 minuten.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Start enkel een achtergrondrunspace voor $Action; $Action zelf roept de systeemwijzigende functie aan en ondersteunt daar zelf ShouldProcess voor.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Start enkel een achtergrondtaak voor $Action; $Action zelf roept de systeemwijzigende functie aan en ondersteunt daar zelf ShouldProcess voor.')]
     param(
         [Parameter(Mandatory)]
         [scriptblock]
@@ -100,86 +97,159 @@
 
         [Parameter()]
         [switch]
-        $RequiresVault
+        $RequiresVault,
+
+        [Parameter()]
+        [ValidateRange(1, 86400)]
+        [int]
+        $TimeoutSeconds = 600
     )
 
     Set-SpoorGuiBusy -Busy $true -Text $BusyText
 
-    $logWachtrij = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
     $manifestPad = (Get-Module -Name 'Spoor').Path
     $kluisWachtwoord = $script:SpoorGui.VaultPassword
     $kluisVereist = [bool]$RequiresVault
 
-    $runspace = [runspacefactory]::CreateRunspace()
-    $runspace.Open()
-    $runspace.SessionStateProxy.SetVariable('SpoorGuiLogWachtrij', $logWachtrij)
-
-    $ps = [powershell]::Create()
-    $ps.Runspace = $runspace
-
-    $wrapper = {
+    $werkScript = {
         param($ManifestPad, $ActionScript, $ActionArgs, [securestring]$VaultPassword, [bool]$VaultRequired)
         Import-Module -Name $ManifestPad -Force -ErrorAction Stop
         if ($VaultRequired -and $null -eq $VaultPassword) {
-            # Nooit zelf proberen ontgrendelen zonder wachtwoord: dat zou SecretStore kunnen
-            # laten wachten op een prompt die in deze achtergrond-runspace nooit beantwoord kan
-            # worden (zie Start-SpoorGuiAction). Een duidelijke fout in plaats daarvan.
+            # Nooit zelf proberen ontgrendelen zonder wachtwoord: dat zou SecretStore kunnen laten
+            # wachten op een prompt die in deze job nooit beantwoord kan worden.
             throw 'Spoor: de kluis is niet ontgrendeld voor deze actie. Roep Request-SpoorGuiVaultUnlock aan voor Start-SpoorGuiAction start.'
         }
         if ($null -ne $VaultPassword) {
             Unlock-SecretStore -Password $VaultPassword -ErrorAction Stop
         }
-        $log = { param($Bericht) $SpoorGuiLogWachtrij.Enqueue("$Bericht") }.GetNewClosure()
-        & $ActionScript @ActionArgs $log
+        $module = Get-Module -Name 'Spoor' | Select-Object -First 1
+        & $module { param($ActionScript, $ActionArgs) & $ActionScript @ActionArgs } $ActionScript $ActionArgs
     }
-    [void]$ps.AddScript($wrapper).AddArgument($manifestPad).AddArgument($Action).AddArgument($ArgumentList).AddArgument($kluisWachtwoord).AddArgument($kluisVereist)
 
-    $script:SpoorGui.CurrentAction = $ps
-    $async = $ps.BeginInvoke()
+    $job = Start-ThreadJob -ScriptBlock $werkScript -ArgumentList $manifestPad, $Action, $ArgumentList, $kluisWachtwoord, $kluisVereist
+
+    # Dezelfde PSCustomObject-referentie op $timer.Tag EN $script:SpoorGui.CurrentActionState:
+    # Initialize-SpoorGuiActionInfrastructure (de Annuleren-knop) zet GebruikerAnnuleerde via de
+    # tweede verwijzing, de Tick-handler hieronder leest (en annuleert mee) via de eerste - beide
+    # wijzen naar HETZELFDE object in het geheugen.
+    $toestand = [PSCustomObject]@{
+        Job                = $job
+        OnComplete         = $OnComplete
+        GestartOpUtc       = [datetime]::UtcNow
+        TimeoutSeconds     = $TimeoutSeconds
+        TimeoutBereikt     = $false
+        GebruikerAnnuleerde = $false
+        ResultaatItems     = [System.Collections.Generic.List[object]]::new()
+        LaatsteFoutRecord  = $null
+    }
+    $script:SpoorGui.CurrentAction = $job
+    $script:SpoorGui.CurrentActionState = $toestand
 
     $timer = [System.Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [timespan]::FromMilliseconds(150)
-    $timer.Tag = [PSCustomObject]@{
-        LogQueue   = $logWachtrij
-        Async      = $async
-        Ps         = $ps
-        Runspace   = $runspace
-        OnComplete = $OnComplete
-    }
+    $timer.Tag = $toestand
     $timer.Add_Tick({
             param($Afzender)
-            $toestand = $Afzender.Tag
-
-            $regel = $null
-            while ($toestand.LogQueue.TryDequeue([ref]$regel)) {
-                Write-SpoorGuiLog -Message $regel
-            }
-
-            if (-not $toestand.Async.IsCompleted) {
-                return
-            }
-
-            $Afzender.Stop()
-            $resultaat = $null
-            $fout = $null
+            # ÉÉN grote try/catch rond de HELE tik: zeldzame, voorbijgaande hikjes van het
+            # job-/commandomechanisme (bv. een willekeurig ingebouwd cmdlet dat die ene keer
+            # "term not recognized" geeft, vermoedelijk door meerdere thread jobs die elkaar
+            # kort na elkaar importeren/opruimen) mogen deze ene tik laten mislukken, maar NOOIT
+            # de hele actie stilletjes laten hangen - de volgende tik, 150 ms later, probeert
+            # gewoon opnieuw. [Console]::Error (geen Write-Warning/Write-SpoorGuiLog) in de catch:
+            # als cmdlet-resolutie zelf het probleem is, is een rechtstreekse .NET-aanroep de
+            # enige manier om nog iets te kunnen melden.
             try {
-                $resultaat = $toestand.Ps.EndInvoke($toestand.Async)
-                foreach ($foutRecord in @($toestand.Ps.Streams.Error)) {
-                    Write-SpoorGuiLog -Message "Fout: $($foutRecord.Exception.Message)" -Level 'Warning'
+                $toestand = $Afzender.Tag
+                $job = $toestand.Job
+
+                # Live voortgang: alle stromen samengevoegd (*>&1) in de volgorde waarin ze
+                # geschreven werden; Receive-Job zonder -Keep dropt enkel wat al eerder getoond
+                # is, dus elke tik toont precies de NIEUWE regels sinds de vorige tik.
+                foreach ($item in @(Receive-Job -Job $job -ErrorAction Continue *>&1)) {
+                    switch ($item) {
+                        { $_ -is [System.Management.Automation.InformationRecord] } {
+                            Write-SpoorGuiLog -Message "$($_.MessageData)"
+                        }
+                        { $_ -is [System.Management.Automation.WarningRecord] } {
+                            Write-SpoorGuiLog -Message "$($_.Message)" -Level 'Warning'
+                        }
+                        { $_ -is [System.Management.Automation.VerboseRecord] } {
+                            Write-SpoorGuiLog -Message "$($_.Message)" -Level 'Verbose'
+                        }
+                        { $_ -is [System.Management.Automation.ErrorRecord] } {
+                            $toestand.LaatsteFoutRecord = $_
+                            Write-SpoorGuiLog -Message "Fout: $($_.Exception.Message)" -Level 'Warning'
+                        }
+                        default {
+                            $toestand.ResultaatItems.Add($_)
+                        }
+                    }
+                }
+
+                if (-not $toestand.TimeoutBereikt -and -not $toestand.GebruikerAnnuleerde) {
+                    $verstrekenSeconden = ([datetime]::UtcNow - $toestand.GestartOpUtc).TotalSeconds
+                    if ($verstrekenSeconden -ge $toestand.TimeoutSeconds) {
+                        $toestand.TimeoutBereikt = $true
+                        Write-SpoorGuiLog -Message "Actie afgebroken: duurde langer dan $($toestand.TimeoutSeconds) s (time-out)." -Level 'Warning'
+                        # StopJobAsync, NIET Stop-Job/.StopJob(): die zijn synchroon en zouden de
+                        # DispatcherTimer-tik (dus de hele UI-thread) laten wachten tot de job
+                        # echt stopt - mogelijk nooit, als de onderliggende aanroep niet
+                        # coöperatief annuleerbaar is.
+                        $job.StopJobAsync()
+                    }
+                }
+
+                if ($job.State -in @('Running', 'NotStarted')) {
+                    return
+                }
+
+                $Afzender.Stop()
+
+                $resultaat = $null
+                $fout = $null
+                if ($toestand.GebruikerAnnuleerde) {
+                    Write-SpoorGuiLog -Message 'Actie geannuleerd.'
+                } elseif ($toestand.TimeoutBereikt) {
+                    $fout = [System.Management.Automation.ErrorRecord]::new(
+                        [System.TimeoutException]::new("De actie duurde langer dan $($toestand.TimeoutSeconds) s en is afgebroken."),
+                        'SpoorGuiActionTimeout', [System.Management.Automation.ErrorCategory]::OperationTimeout, $job)
+                } elseif ($job.State -eq 'Failed') {
+                    $fout = if ($toestand.LaatsteFoutRecord) {
+                        $toestand.LaatsteFoutRecord
+                    } else {
+                        [System.Management.Automation.ErrorRecord]::new(
+                            [System.Exception]::new("De actie is mislukt (status: $($job.State))."),
+                            'SpoorGuiActionFailed', [System.Management.Automation.ErrorCategory]::NotSpecified, $job)
+                    }
+                } elseif ($job.State -eq 'Stopped') {
+                    # Gestopt zonder dat WIJ dat vroegen (bv. Ctrl+C in een andere context): net
+                    # als een annulering door de gebruiker behandelen, geen alarmerende fout.
+                    Write-SpoorGuiLog -Message 'Actie gestopt.' -Level 'Warning'
+                } else {
+                    # ALLE verzamelde items, niet enkel de laatste: $Action geeft soms precies één
+                    # (samengesteld) resultaat terug (bv. Status-tabblad), maar vaker net zo veel
+                    # objecten als er pc's zijn (Get-SpoorLoggingStatus, Get-SpoorContainmentStatus,
+                    # Test-SpoorConnection, ...) - die mogen hier niet tot enkel de laatste pc
+                    # herleid worden. Bij precies één item blijft property-doorgave (bv.
+                    # $Resultaat.Prerequisite) gewoon werken: PowerShell geeft een eigenschap die
+                    # niet op de array zelf bestaat door aan het ENE element.
+                    $resultaat = if ($toestand.ResultaatItems.Count -gt 0) { @($toestand.ResultaatItems) } else { $null }
+                }
+
+                Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+                $script:SpoorGui.CurrentAction = $null
+                $script:SpoorGui.CurrentActionState = $null
+                Set-SpoorGuiBusy -Busy $false
+
+                if ($toestand.OnComplete) {
+                    try {
+                        & $toestand.OnComplete $resultaat $fout
+                    } catch {
+                        Write-SpoorGuiLog -Message "OnComplete-afhandelaar is zelf mislukt: $($_.Exception.Message)" -Level 'Warning'
+                    }
                 }
             } catch {
-                $fout = $_
-                Write-SpoorGuiLog -Message "Fout: $($_.Exception.Message)" -Level 'Warning'
-            } finally {
-                $toestand.Ps.Dispose()
-                $toestand.Runspace.Close()
-                $toestand.Runspace.Dispose()
-                $script:SpoorGui.CurrentAction = $null
-                Set-SpoorGuiBusy -Busy $false
-            }
-
-            if ($toestand.OnComplete) {
-                & $toestand.OnComplete $resultaat $fout
+                [Console]::Error.WriteLine("Spoor GUI: onverwachte fout in een achtergrondtik, volgende poging over 150 ms: $($_.Exception.Message)")
             }
         })
     $timer.Start()
@@ -195,7 +265,12 @@ function Initialize-SpoorGuiActionInfrastructure {
     $c.BtnCancelAction.Add_Click({
             if ($null -ne $script:SpoorGui.CurrentAction) {
                 Write-SpoorGuiLog -Message 'Actie wordt afgebroken...'
-                $script:SpoorGui.CurrentAction.Stop()
+                if ($script:SpoorGui.CurrentActionState) {
+                    $script:SpoorGui.CurrentActionState.GebruikerAnnuleerde = $true
+                }
+                # StopJobAsync: zie de WAAROM-uitleg in Start-SpoorGuiAction. Dit MAG de UI-thread
+                # nooit blokkeren, ook niet als de job zelf vastzit.
+                $script:SpoorGui.CurrentAction.StopJobAsync()
             }
         })
 }

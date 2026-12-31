@@ -32,8 +32,8 @@ function Initialize-SpoorGuiVerzamelenTab {
             $noBaseline = [bool]$c.ChkNoBaselineCompare.IsChecked
             Start-SpoorGuiAction -BusyText 'Sporen worden verzameld (dit kan enkele minuten duren)...' -RequiresVault `
                 -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers, $collectors, $noVt, $noBaseline) -Action {
-                param($ConfigPath, $Computers, $Collectors, $NoVt, $NoBaseline, $Log)
-                & $Log "Invoke-SpoorCollection voor: $($Computers -join ', ') met $($Collectors -join ', ')"
+                param($ConfigPath, $Computers, $Collectors, $NoVt, $NoBaseline)
+                Write-SpoorLog -Message "Invoke-SpoorCollection voor: $($Computers -join ', ') met $($Collectors -join ', ')" -Level 'Info' -Component 'Gui'
                 Invoke-SpoorCollection -ConfigPath $ConfigPath -ComputerName $Computers -Collector $Collectors -NoVirusTotal:$NoVt -NoBaselineCompare:$NoBaseline
             } -OnComplete {
                 param($Resultaat, $Fout)
