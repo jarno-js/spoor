@@ -564,6 +564,55 @@ Test-SpoorEvidencePackage -Path '.\20261216-104800_596f5d1d.zip'    # werkt ook 
 Het resultaat toont `IsIntact` en de lijsten `Modified`, `Missing` en `Unexpected`. Dat de
 bestanden alleen-lezen zijn, voorkomt enkel vergissingen; de hashes zijn het echte bewijs.
 
+## De beheerconsole (GUI)
+
+`Show-SpoorConsole` opent een WPF-venster op de beheer-pc met alle bovenstaande handelingen in
+één scherm: geen aparte installatie nodig (WPF zit in Windows/PowerShell 7 zelf), geen externe
+modules.
+
+```powershell
+Show-SpoorConsole                              # SPOOR_CONFIG, anders config\Spoor.config.psd1
+Show-SpoorConsole -ConfigPath '.\mijn.config.psd1'
+```
+
+De GUI is een **dunne laag**: ze roept enkel de bestaande publieke functies hierboven aan en
+dupliceert geen logica. Wat op de doel-pc's zelf gebeurt (`Initialize-SpoorClient.ps1`) blijft
+dan ook buiten de GUI; dat script voer je nog steeds rechtstreeks op de doel-pc uit.
+
+Boven de tabbladen staan het configuratiebestand en een aanvinkbare lijst van de pc's uit
+`Computers`; elk tabblad werkt met de aangevinkte pc's. Onderaan staan een logvenster
+(`Write-SpoorLog`, component `Gui`) en de statusbalk.
+
+| Tabblad | Komt overeen met |
+|---|---|
+| **Status** | `Test-SpoorPrerequisite`, `Test-SpoorConnection` |
+| **Netwerk** | beheer-IP tonen/wijzigen, lokale IPv4-adressen, registraties per doel-pc, heronboarding-wizard na een IP-wijziging |
+| **Logging** | `Get-/Enable-/Disable-SpoorLogging` |
+| **Baseline** | bestaande baseline per pc, `New-SpoorBaseline` |
+| **Verzamelen** | `Invoke-SpoorCollection` (collectors, `-NoVirusTotal`, `-NoBaselineCompare`), live voortgang |
+| **Bevindingen** | runs en bevindingen per run, rapport/map openen, `Test-SpoorEvidencePackage` |
+| **Quarantaine** | `Get-SpoorContainmentStatus`, `Invoke-SpoorContainment -Isolate`, `Undo-SpoorContainment` |
+| **Beheer** | VirusTotal-sleutel (enkel in het geheugen), clientpakket maken, pc's (de)registreren, testsuite draaien |
+
+Drie keuzes die niet voor de hand liggen:
+
+- **Lange acties draaien in een achtergrond-runspace**, niet op de UI-thread: anders bevriest het
+  venster zodra je bv. op 6 pc's tegelijk verzamelt. Een `ConcurrentQueue` + `DispatcherTimer`
+  (150 ms) brengt logregels en het resultaat terug naar de UI-thread — WPF-besturingselementen
+  mogen namelijk enkel vanuit hun eigen thread aangeraakt worden.
+- **De kluis wordt nooit vanuit een achtergrondthread ontgrendeld.** Een `Unlock-SecretStore`-prompt
+  die in een achtergrondthread zou hangen, blijft onzichtbaar en onbereikbaar. De GUI vraagt het
+  kluiswachtwoord daarom in een eigen `PasswordBox`-dialoog in de hoofdthread, vóór de actie start,
+  en logt of toont het nooit. Elke actie met `ConfirmImpact High` krijgt bovendien eerst een
+  bevestigingsdialoog die zegt wat er gebeurt en op welke pc's.
+- **Het beheer-IP wijzigen in de configuratie gebeurt met een chirurgische tekstvervanging**
+  (op basis van de AST van het `.psd1`-bestand), niet door de hele configuratie opnieuw weg te
+  schrijven: zo blijven commentaar en opmaak van de rest van het bestand volledig behouden, en
+  wordt er altijd eerst een back-up gemaakt.
+
+PowerShell 7 (`pwsh`) start standaard in een MTA-thread, terwijl WPF een STA-thread nodig heeft;
+`Show-SpoorConsole` herkent dat zelf en start het venster dan in een nieuwe STA-runspace.
+
 ## Beveiligingskeuzes
 
 - **Nooit `-SkipCACheck`/`-SkipCNCheck`.** Verbindingen lopen altijd via HTTPS met een volledige
@@ -667,4 +716,4 @@ testen bracht deze beperkingen aan het licht die (nog) niet opgelost zijn:
 
 ## Status
 
-MVP klaar (branch deel-12), wacht op eindtest.
+Deel 13 – GUI: klaar (branch deel-13)
