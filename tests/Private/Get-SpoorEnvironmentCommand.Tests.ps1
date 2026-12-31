@@ -24,6 +24,7 @@ Describe 'Get-SpoorEnvironmentCommand' {
         @{ Operatie = 'EnableLogging'; Functie = 'Enable-SpoorWorkgroupLogging' }
         @{ Operatie = 'DisableLogging'; Functie = 'Disable-SpoorWorkgroupLogging' }
         @{ Operatie = 'GetLoggingStatus'; Functie = 'Get-SpoorWorkgroupLoggingStatus' }
+        @{ Operatie = 'GetClientRegistration'; Functie = 'Get-SpoorWorkgroupClientRegistration' }
     ) {
         $naam = InModuleScope -ModuleName Spoor -Parameters @{ Operatie = $Operatie } {
             param($Operatie)

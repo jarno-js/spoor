@@ -60,6 +60,11 @@ function Get-SpoorEnvironmentCommand {
         GetIsolationStatus = @{ Werkwoord = 'Get'; Ding = 'IsolationStatus' }
         GetVaultName       = @{ Werkwoord = 'Get'; Ding = 'VaultName' }
         GetManagementCertificate = @{ Werkwoord = 'Get'; Ding = 'ManagementCertificate' }
+        # Deel 13 (GUI): de Netwerk-tab toont de geregistreerde IP-adressen/poort van een pc
+        # (alleen-lezen). Zonder deze operatie zou de GUI Get-SpoorWorkgroupClientRegistration
+        # rechtstreeks moeten kennen, en dus net als de rest van de kern NIET mogen weten welke
+        # omgeving actief is.
+        GetClientRegistration = @{ Werkwoord = 'Get'; Ding = 'ClientRegistration' }
     }
 
     if (-not $operatieMapping.Contains($Operation)) {

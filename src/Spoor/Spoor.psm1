@@ -27,7 +27,10 @@ $privatePath = Join-Path -Path $PSScriptRoot -ChildPath 'Private'
 $environmentsPath = Join-Path -Path $PSScriptRoot -ChildPath 'Environments'
 $publicPath = Join-Path -Path $PSScriptRoot -ChildPath 'Public'
 
-$privateFiles = Get-ChildItem -Path $privatePath -Filter '*.ps1' -File -ErrorAction SilentlyContinue
+# -Recurse: Private/Gui/ (deel 13, de hulpfuncties van Show-SpoorConsole) staat een niveau
+# dieper dan de rest van Private/. Private/ zelf kent verder geen submappen (Collectors/Rules
+# horen hierboven al niet bij de module), dus dit haalt er nergens ongewenst iets bij.
+$privateFiles = Get-ChildItem -Path $privatePath -Filter '*.ps1' -File -Recurse -ErrorAction SilentlyContinue
 $environmentFiles = Get-ChildItem -Path $environmentsPath -Filter '*.ps1' -File -Recurse -Depth 1 -ErrorAction SilentlyContinue
 $publicFiles = Get-ChildItem -Path $publicPath -Filter '*.ps1' -File -ErrorAction SilentlyContinue
 
