@@ -1,0 +1,99 @@
+﻿function Initialize-SpoorGuiWindow {
+    <#
+    .SYNOPSIS
+        Bouwt het venster, de gedeelde venstertoestand, en koppelt elk tabblad. Interne functie.
+
+    .DESCRIPTION
+        Losgetrokken van Show-SpoorConsoleWindow (die enkel nog ShowDialog() erbij aanroept),
+        zodat een test het venster kan opbouwen EN alle knoppen echt kan laten "klikken"
+        (RaiseEvent met ClickEvent) zonder ooit ShowDialog() aan te roepen - dat zou de testrun
+        laten hangen tot een mens het venster sluit. Zie tests/Gui/ShowSpoorConsole.Clicks.Tests.ps1.
+
+        Bouwt het venster (XAML) en de gedeelde venstertoestand ($script:SpoorGui), en koppelt
+        dan elk tabblad via zijn eigen Initialize-SpoorGuiXxxTab-functie
+        (Private/Gui/Gui.Tab.*.ps1).
+
+        WAAROM GEEN GENESTE FUNCTIES HIER: een eerdere versie definieerde alle hulpfuncties
+        (Write-SpoorGuiLog, Start-SpoorGuiAction, Update-SpoorGui*Tab, ...) MET "function X {...}"
+        BINNEN deze functie. Dat werkte niet: WPF roept een Add_Click/Add_Tick-scriptblock aan
+        als eigen .NET-gebeurtenis, VOLLEDIG LOS van de PowerShell-aanroepstack die deze functie
+        op dat moment zogezegd nog "actief" houdt. Zo'n los aangeroepen scriptblock vindt enkel
+        MODULEFUNCTIES (de sessiestatus van de module zelf) en $script:-scope-variabelen terug -
+        nooit een functie die via "function X {...}" enkel LOKAAL bestond in deze functieaanroep,
+        want die lokale scope is voor WPF onzichtbaar. .GetNewClosure() lost dat niet op: het
+        bindt het scriptblock aan een NIEUWE, geïsoleerde dynamische module die enkel de
+        VARIABELEN van dat moment kopieert, geen functiedefinities (vandaar de fout "... is not
+        recognized" bij een klik). Daarom staan alle hulpfuncties nu als gewone, private
+        MODULEFUNCTIES in Private/Gui/*.ps1, en halen ze hun venstertoestand op uit het
+        gedeelde, module-scoped $script:SpoorGui (Controls/Window/Config/VaultUnlocked/
+        VaultPassword/CurrentAction/SelectedRun/ActionButtons), in plaats van uit lokale
+        variabelen van deze ene functieaanroep. .GetNewClosure() blijft wel nodig (en wordt dus
+        ook nog gebruikt) telkens een scriptblock een LOKALE variabele van zijn eigen, specifieke
+        aanroep moet vasthouden voor later gebruik (bv. $pcNaam in de heronboarding-wizard, of
+        $dialoog in een invoerdialoog) - dat is geen functie-scope-probleem, maar het normale,
+        bedoelde gebruik van een closure.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Windows.Window])]
+    param(
+        [Parameter(Mandatory)]
+        [string]
+        $ConfigPath
+    )
+
+    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms -ErrorAction Stop
+
+    $xamlPad = Join-Path -Path $PSScriptRoot -ChildPath '..\..\Gui\SpoorConsole.xaml'
+    [xml]$xamlXml = Get-Content -LiteralPath $xamlPad -Raw
+    $xamlLezer = [System.Xml.XmlNodeReader]::new($xamlXml)
+    $venster = [System.Windows.Markup.XamlReader]::Load($xamlLezer)
+
+    # Eén hashtable met ELKE benoemde control (zie de smoke-test in tests/Gui): korter dan
+    # overal opnieuw $venster.FindName('...') te schrijven, en één plek om een typefout in een
+    # naam meteen op te merken (een ontbrekende sleutel geeft hieronder meteen een fout).
+    $c = @{}
+    foreach ($naam in (Select-Xml -Xml $xamlXml -XPath '//@*[local-name()="Name"]' | ForEach-Object { $_.Node.Value })) {
+        $c[$naam] = $venster.FindName($naam)
+    }
+
+    # GEDEELDE VENSTERTOESTAND: één module-scoped hashtable in plaats van losse $script:-
+    # variabelen of lokale variabelen van deze functieaanroep. Elke hulpfunctie in
+    # Private/Gui/*.ps1 leest/schrijft hieruit, ongeacht vanuit welke WPF-gebeurtenis ze
+    # aangeroepen wordt (zie de WAAROM-uitleg hierboven).
+    $script:SpoorGui = @{
+        Controls      = $c
+        Window        = $venster
+        Config        = (Get-SpoorConfig -Path $ConfigPath)
+        VaultUnlocked = $false
+        VaultPassword = $null
+        CurrentAction = $null  # het PowerShell-object van de lopende achtergrondactie (voor Annuleren)
+        SelectedRun   = $null
+        ActionButtons = @(
+            $c.BtnCheckAll, $c.BtnChangeConfig, $c.BtnChangeManagementIp, $c.BtnReOnboard,
+            $c.BtnRefreshLogging, $c.BtnEnableLogging, $c.BtnDisableLogging,
+            $c.BtnRefreshBaseline, $c.BtnTakeBaseline, $c.BtnStartCollection,
+            $c.BtnRefreshRuns, $c.BtnOpenReport, $c.BtnCheckEvidence, $c.BtnOpenRunFolder,
+            $c.BtnRefreshContainment, $c.BtnIsolate, $c.BtnLiftContainment,
+            $c.BtnSetVirusTotalKey, $c.BtnClearVirusTotalKey, $c.BtnCreateClientPackage,
+            $c.BtnRegisterClient, $c.BtnUnregisterClient, $c.BtnRunTests
+        )
+    }
+
+    $c.TxtConfigPath.Text = $ConfigPath
+
+    Initialize-SpoorGuiActionInfrastructure
+    Initialize-SpoorGuiTopBar
+    Initialize-SpoorGuiStatusTab
+    Initialize-SpoorGuiNetworkTab
+    Initialize-SpoorGuiLoggingTab
+    Initialize-SpoorGuiBaselineTab
+    Initialize-SpoorGuiVerzamelenTab
+    Initialize-SpoorGuiBevindingenTab
+    Initialize-SpoorGuiQuarantaineTab
+    Initialize-SpoorGuiBeheerTab
+
+    Update-SpoorGuiRunList
+    Write-SpoorGuiLog -Message "Spoor-beheerconsole gestart met configuratie '$ConfigPath'."
+
+    return $venster
+}

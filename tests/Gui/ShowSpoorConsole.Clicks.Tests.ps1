@@ -1,0 +1,276 @@
+<#
+    ECHTE klik-tests (tag 'Gui', enkel Windows): bouwt het venster (Initialize-SpoorGuiWindow)
+    ZONDER het ooit te tonen, en laat knoppen echt "klikken" via RaiseEvent(ClickEvent) - net
+    zoals een gebruiker dat zou doen. Dit is de regressietest voor de bug waarbij de
+    hulpfuncties van de GUI (Write-SpoorGuiLog, Start-SpoorGuiAction, Update-SpoorGui*Tab, ...)
+    als GENESTE functies binnen Show-SpoorConsoleWindow stonden: een klik riep dan een
+    scriptblock aan dat WPF zelf los van de PowerShell-aanroepstack afvuurt, en dat scriptblock
+    vond die geneste functies niet terug ("... is not recognized"). Dit bestand MOET falen op
+    die oude code (elke knop faalde toen meteen), en slaagt nu omdat alle hulpfuncties echte,
+    private modulefuncties zijn.
+
+    Start-SpoorGuiAction wordt zelf gemockt om het -Action-scriptblock SYNCHROON in dit proces
+    uit te voeren (in plaats van in een echte nieuwe runspace): een nieuwe runspace zou de
+    publieke-functiemocks hieronder (-ModuleName Spoor) onbereikbaar maken, want ze doet zelf
+    een Import-Module -Force van de ECHTE module - exact dezelfde afweging als in
+    Invoke-SpoorParallelCollection.Tests.ps1 (daar met Start-ThreadJob). Dat mockt NIET de
+    klik-naar-hulpfunctie-koppeling die deze test net moet bewijzen: die loopt nog altijd via de
+    echte Get-SpoorGuiSelectedComputerName/Write-SpoorGuiLog/enz.
+#>
+
+BeforeDiscovery {
+    $script:KanWpf = $IsWindows
+}
+
+BeforeAll {
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '..\..\src\Spoor\Spoor.psm1') -Force
+
+    # Unlock-SecretStore komt uit Microsoft.PowerShell.SecretStore, dat niet overal geïnstalleerd
+    # is (ook niet op deze testmachine): zonder een echte (of hier: een stub-)functie met die
+    # naam heeft Pester niets om te mocken ("Could not find Command"). De stub doet niets; de
+    # mock hieronder (per test) vervangt haar toch.
+    function global:Unlock-SecretStore {
+        param([securestring]$Password)
+    }
+}
+
+AfterAll {
+    Remove-Item -Path 'function:global:Unlock-SecretStore' -ErrorAction SilentlyContinue
+}
+
+AfterAll {
+    Remove-Module -Name Spoor -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $script:KanWpf) {
+    BeforeAll {
+        Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms -ErrorAction Stop
+
+        function Invoke-SpoorTestClick {
+            <#
+            .SYNOPSIS
+                Simuleert een echte muisklik op een knop (RaiseEvent met ClickEvent), net zoals
+                een gebruiker dat zou doen - geen rechtstreekse aanroep van de achterliggende
+                functie.
+            #>
+            param([string]$Naam)
+            $script:Controls[$Naam].RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+        }
+
+        $script:OutputPath = Join-Path -Path $TestDrive -ChildPath 'Output'
+        New-Item -ItemType Directory -Path (Join-Path -Path $script:OutputPath -ChildPath 'Baselines') -Force | Out-Null
+        @{ ComputerName = 'PC-01'; CreatedAtUtc = '2026-01-01T00:00:00Z'; RunId = 'r1'; ManifestSha256 = 'aaa' } |
+            ConvertTo-Json | Set-Content -Path (Join-Path -Path $script:OutputPath -ChildPath 'Baselines\PC-01.json')
+        @{ ComputerName = 'PC-02'; CreatedAtUtc = '2026-01-01T00:00:00Z'; RunId = 'r2'; ManifestSha256 = 'bbb' } |
+            ConvertTo-Json | Set-Content -Path (Join-Path -Path $script:OutputPath -ChildPath 'Baselines\PC-02.json')
+
+        $script:ConfigPath = Join-Path -Path $TestDrive -ChildPath 'Spoor.config.psd1'
+        @"
+@{
+    Environment    = 'Workgroup'
+    ManagementHost = @{ IPAddress = '192.168.1.10' }
+    Computers      = @(
+        @{ Name = 'PC-01'; Role = 'Demo' }
+        @{ Name = 'PC-02'; Role = 'Demo' }
+    )
+    Collectors     = @{ Enabled = @('System') }
+    Rules          = @{ Enabled = @() }
+    Logging        = @{ Level = 'Debug'; Path = '.\Logs'; RetentionDays = 30 }
+    Output         = @{ Path = '$($script:OutputPath)' }
+    Secrets        = @{ VaultName = 'Spoor' }
+    VirusTotal     = @{ Enabled = `$false; ApiKeyEnvVar = 'SPOOR_VT_APIKEY' }
+}
+"@ | Set-Content -Path $script:ConfigPath
+    }
+
+    BeforeEach {
+        $global:SpoorTestAanroepen = [System.Collections.Generic.List[PSCustomObject]]::new()
+
+        # Start-SpoorGuiAction NIET laten doen alsof ze dat niet is: ze bestaat wel degelijk
+        # (en wordt dus ook getest door de andere knoppen hieronder gewoon aan te roepen), maar
+        # haar ECHTE, nieuwe-runspace-mechanisme wordt hier vervangen door een synchrone
+        # uitvoering in dit proces (zie de WAAROM-uitleg bovenaan dit bestand).
+        Mock -ModuleName Spoor -CommandName Start-SpoorGuiAction -MockWith {
+            $log = { param($Bericht) }
+            $resultaat = $null
+            $fout = $null
+            try {
+                $resultaat = & $Action @ArgumentList $log
+            } catch {
+                $fout = $_
+            }
+            if ($OnComplete) { & $OnComplete $resultaat $fout }
+        }
+
+        # Geen echte WPF-dialogen tijdens de test (die zouden blijven hangen tot een mens ze
+        # sluit): de kluisdialoog en bevestigingsdialoog worden hier gesimuleerd alsof de
+        # gebruiker het wachtwoord intikt / op Ja klikt.
+        Mock -ModuleName Spoor -CommandName Show-SpoorGuiVaultPasswordDialog -MockWith {
+            ConvertTo-SecureString -String 'test-wachtwoord' -AsPlainText -Force
+        }
+        Mock -ModuleName Spoor -CommandName Confirm-SpoorGuiAction -MockWith { $true }
+        Mock -ModuleName Spoor -CommandName Show-SpoorGuiMessage -MockWith { }
+        Mock -ModuleName Spoor -CommandName Unlock-SecretStore -MockWith { }
+
+        Mock -ModuleName Spoor -CommandName Test-SpoorPrerequisite -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Test-SpoorPrerequisite'; ComputerName = @() })
+            [PSCustomObject]@{ Name = 'PowerShell'; Status = 'OK'; Detail = ''; Fix = '' }
+        }
+        Mock -ModuleName Spoor -CommandName Test-SpoorConnection -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Test-SpoorConnection'; ComputerName = @($ComputerName) })
+            foreach ($naam in $ComputerName) {
+                [PSCustomObject]@{ ComputerName = $naam; Status = 'OK'; PortOpen = $true; SessionOk = $true; IsAdmin = $true; Message = '' }
+            }
+        }
+        Mock -ModuleName Spoor -CommandName Get-SpoorLoggingStatus -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Get-SpoorLoggingStatus'; ComputerName = @($ComputerName) })
+            foreach ($naam in $ComputerName) {
+                [PSCustomObject]@{ ComputerName = $naam; Status = 'OK'; Message = '' }
+            }
+        }
+        Mock -ModuleName Spoor -CommandName Enable-SpoorLogging -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Enable-SpoorLogging'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName Disable-SpoorLogging -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Disable-SpoorLogging'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName New-SpoorBaseline -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'New-SpoorBaseline'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName Invoke-SpoorCollection -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Invoke-SpoorCollection'; ComputerName = @($ComputerName) })
+            [PSCustomObject]@{
+                Path    = (Join-Path -Path $script:OutputPath -ChildPath 'Collections\20260101-000000_test')
+                Results = @($ComputerName | ForEach-Object { [PSCustomObject]@{ ComputerName = $_; Status = 'OK'; Collector = 'System'; DurationMs = 10; Message = '' } })
+            }
+        }
+        Mock -ModuleName Spoor -CommandName Get-SpoorContainmentStatus -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Get-SpoorContainmentStatus'; ComputerName = @($ComputerName) })
+            foreach ($naam in $ComputerName) {
+                [PSCustomObject]@{ ComputerName = $naam; Status = 'OK'; IsIsolated = $false; IsolatedAtUtc = $null; IsolatedBy = ''; Message = '' }
+            }
+        }
+        Mock -ModuleName Spoor -CommandName Invoke-SpoorContainment -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Invoke-SpoorContainment'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName Undo-SpoorContainment -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Undo-SpoorContainment'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName Register-SpoorClient -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Register-SpoorClient'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName Unregister-SpoorClient -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Unregister-SpoorClient'; ComputerName = @($ComputerName) })
+        }
+        Mock -ModuleName Spoor -CommandName New-SpoorClientPackage -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'New-SpoorClientPackage'; ComputerName = @() })
+        }
+        Mock -ModuleName Spoor -CommandName Test-SpoorEvidencePackage -MockWith {
+            $global:SpoorTestAanroepen.Add([PSCustomObject]@{ Functie = 'Test-SpoorEvidencePackage'; ComputerName = @() })
+            [PSCustomObject]@{ IsIntact = $true; Summary = 'OK' }
+        }
+
+        # [void](...): Initialize-SpoorGuiWindow geeft het venster zelf terug ([OutputType]); zonder
+        # [void] zou dat venster ÉÉN als deze hashtable in de pipeline van dit scriptblock belanden,
+        # en zou $script:Controls hieronder het VENSTER worden in plaats van de controls-hashtable.
+        $script:Controls = InModuleScope -ModuleName Spoor -Parameters @{ Pad = $script:ConfigPath } {
+            param($Pad)
+            [void](Initialize-SpoorGuiWindow -ConfigPath $Pad)
+            $script:SpoorGui.Controls
+        }
+    }
+
+    AfterEach {
+        Remove-Variable -Name SpoorTestAanroepen -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'bouwt het venster zonder fouten (de oorspronkelijke bug gooide hier al "is not recognized")' {
+        $script:Controls | Should -Not -BeNullOrEmpty
+        $script:Controls.BtnTakeBaseline | Should -Not -BeNullOrEmpty
+    }
+
+    It 'BtnCheckAll roept Test-SpoorPrerequisite EN Test-SpoorConnection aan voor de aangevinkte pc''s' {
+        { Invoke-SpoorTestClick -Naam 'BtnCheckAll' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Test-SpoorPrerequisite'
+        $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'Test-SpoorConnection'
+        @($aanroep.ComputerName) | Sort-Object | Should -Be @('PC-01', 'PC-02')
+    }
+
+    It 'BtnRefreshBaseline/TabBaseline tonen de bestaande Baselines\*.json (regel ~903 in het bugrapport)' {
+        { Invoke-SpoorTestClick -Naam 'BtnRefreshBaseline' } | Should -Not -Throw
+        $rijen = @($script:Controls.DgBaseline.ItemsSource)
+        $rijen.Count | Should -Be 2
+        $rijen.ComputerName | Sort-Object | Should -Be @('PC-01', 'PC-02')
+        $script:Controls.TxtBaselineEmpty.Visibility | Should -Be 'Collapsed'
+    }
+
+    It 'BtnTakeBaseline roept New-SpoorBaseline aan voor de aangevinkte pc''s (regel ~906-907 in het bugrapport)' {
+        { Invoke-SpoorTestClick -Naam 'BtnTakeBaseline' } | Should -Not -Throw
+        $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'New-SpoorBaseline'
+        $aanroep | Should -Not -BeNullOrEmpty
+        @($aanroep.ComputerName) | Sort-Object | Should -Be @('PC-01', 'PC-02')
+    }
+
+    It 'BtnRefreshLogging roept Get-SpoorLoggingStatus aan' {
+        { Invoke-SpoorTestClick -Naam 'BtnRefreshLogging' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Get-SpoorLoggingStatus'
+        $rijen = @($script:Controls.DgLogging.ItemsSource)
+        $rijen.Count | Should -Be 2
+    }
+
+    It 'BtnEnableLogging roept Enable-SpoorLogging aan voor de aangevinkte pc''s ("Logging aanzetten" uit het bugrapport)' {
+        { Invoke-SpoorTestClick -Naam 'BtnEnableLogging' } | Should -Not -Throw
+        $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'Enable-SpoorLogging'
+        $aanroep | Should -Not -BeNullOrEmpty
+        @($aanroep.ComputerName) | Sort-Object | Should -Be @('PC-01', 'PC-02')
+    }
+
+    It 'BtnDisableLogging vraagt eerst bevestiging en roept dan Disable-SpoorLogging aan' {
+        { Invoke-SpoorTestClick -Naam 'BtnDisableLogging' } | Should -Not -Throw
+        Should -Invoke -ModuleName Spoor -CommandName Confirm-SpoorGuiAction -Times 1
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Disable-SpoorLogging'
+    }
+
+    It 'BtnStartCollection roept Invoke-SpoorCollection aan met de aangevinkte collectors' {
+        { Invoke-SpoorTestClick -Naam 'BtnStartCollection' } | Should -Not -Throw
+        $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'Invoke-SpoorCollection'
+        $aanroep | Should -Not -BeNullOrEmpty
+        $rijen = @($script:Controls.DgCollectionProgress.ItemsSource)
+        $rijen.Count | Should -Be 2
+    }
+
+    It 'BtnRefreshContainment/BtnIsolate/BtnLiftContainment roepen de juiste functies aan' {
+        { Invoke-SpoorTestClick -Naam 'BtnRefreshContainment' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Get-SpoorContainmentStatus'
+
+        $script:Controls.TxtIsolateReason.Text = 'Test: verdacht gedrag'
+        { Invoke-SpoorTestClick -Naam 'BtnIsolate' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Invoke-SpoorContainment'
+
+        { Invoke-SpoorTestClick -Naam 'BtnLiftContainment' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Undo-SpoorContainment'
+    }
+
+    It 'BtnCheckEvidence roept Test-SpoorEvidencePackage aan nadat een run gekozen is' {
+        InModuleScope -ModuleName Spoor { $script:SpoorGui.SelectedRun = 'C:\nep\run' }
+        { Invoke-SpoorTestClick -Naam 'BtnCheckEvidence' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Test-SpoorEvidencePackage'
+    }
+
+    It 'BtnUnregisterClient vraagt eerst bevestiging en roept dan Unregister-SpoorClient aan voor elke aangevinkte pc' {
+        { Invoke-SpoorTestClick -Naam 'BtnUnregisterClient' } | Should -Not -Throw
+        $aanroepen = @($global:SpoorTestAanroepen | Where-Object Functie -EQ 'Unregister-SpoorClient')
+        $aanroepen.Count | Should -Be 2
+    }
+
+    It 'BtnSetVirusTotalKey/BtnClearVirusTotalKey wijzigen de omgevingsvariabele zonder dialoog' {
+        $omgevingsvariabele = 'SPOOR_VT_APIKEY_TEST'
+        InModuleScope -ModuleName Spoor -Parameters @{ Naam = $omgevingsvariabele } { param($Naam) $script:SpoorGui.Config.VirusTotal.ApiKeyEnvVar = $Naam }
+        $script:Controls.PwdVirusTotalKey.Password = 'geheime-sleutel'
+        { Invoke-SpoorTestClick -Naam 'BtnSetVirusTotalKey' } | Should -Not -Throw
+        [System.Environment]::GetEnvironmentVariable($omgevingsvariabele, [System.EnvironmentVariableTarget]::Process) | Should -Be 'geheime-sleutel'
+
+        { Invoke-SpoorTestClick -Naam 'BtnClearVirusTotalKey' } | Should -Not -Throw
+        [System.Environment]::GetEnvironmentVariable($omgevingsvariabele, [System.EnvironmentVariableTarget]::Process) | Should -BeNullOrEmpty
+    }
+}
