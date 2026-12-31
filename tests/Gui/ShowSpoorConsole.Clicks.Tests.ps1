@@ -196,6 +196,16 @@ Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $scri
         @($aanroep.ComputerName) | Sort-Object | Should -Be @('PC-01', 'PC-02')
     }
 
+    It 'BtnCheckAll ontgrendelt eerst de kluis (Request-SpoorGuiVaultUnlock) VOOR Test-SpoorConnection, want die heeft credentials nodig' {
+        { Invoke-SpoorTestClick -Naam 'BtnCheckAll' } | Should -Not -Throw
+        # Request-SpoorGuiVaultUnlock zelf draait echt (niet gemockt); Show-SpoorGuiVaultPasswordDialog
+        # (haar enige WPF-afhankelijkheid) is wel gemockt - een aanroep daarvan bewijst dus dat de
+        # kluis-ontgrendeling echt geprobeerd werd, vóór de achtergrondactie (die Test-SpoorConnection
+        # aanroept) synchroon gemockt wordt uitgevoerd.
+        Should -Invoke -ModuleName Spoor -CommandName Show-SpoorGuiVaultPasswordDialog -Times 1
+        $global:SpoorTestAanroepen.Functie | Should -Contain 'Test-SpoorConnection'
+    }
+
     It 'BtnRefreshBaseline/TabBaseline tonen de bestaande Baselines\*.json (regel ~903 in het bugrapport)' {
         { Invoke-SpoorTestClick -Naam 'BtnRefreshBaseline' } | Should -Not -Throw
         $rijen = @($script:Controls.DgBaseline.ItemsSource)

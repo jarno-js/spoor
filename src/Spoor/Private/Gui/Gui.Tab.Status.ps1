@@ -9,9 +9,13 @@
     $c.BtnCheckAll.Add_Click({
             $c = $script:SpoorGui.Controls
             $computers = Get-SpoorGuiSelectedComputerName
+            # Test-SpoorConnection (hieronder, enkel als er pc's aangevinkt zijn) heeft de
+            # credentials uit de kluis nodig om een sessie te openen; Test-SpoorPrerequisite
+            # alleen (geen pc's aangevinkt) niet.
+            if ($computers.Count -gt 0 -and -not (Request-SpoorGuiVaultUnlock)) { return }
             $c.DgPrerequisite.ItemsSource = $null
             $c.DgConnection.ItemsSource = $null
-            Start-SpoorGuiAction -BusyText 'Vereisten en verbindingen worden gecontroleerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Vereisten en verbindingen worden gecontroleerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault:($computers.Count -gt 0) -Action {
                 param($ConfigPath, $Computers, $Log)
                 & $Log 'Test-SpoorPrerequisite wordt uitgevoerd...'
                 $prereq = @(Test-SpoorPrerequisite -ConfigPath $ConfigPath)

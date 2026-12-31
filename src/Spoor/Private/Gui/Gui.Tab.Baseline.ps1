@@ -41,7 +41,7 @@ function Initialize-SpoorGuiBaselineTab {
             if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
             if (-not (Confirm-SpoorGuiAction -Message 'Een nieuwe baseline vervangt een bestaande baseline van deze pc(s) (na bevestiging per pc als die al bestaat).' -ComputerName $computers)) { return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
-            Start-SpoorGuiAction -BusyText 'Baseline wordt genomen (dit kan enkele minuten duren)...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Baseline wordt genomen (dit kan enkele minuten duren)...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Log)
                 & $Log "New-SpoorBaseline voor: $($Computers -join ', ')"
                 New-SpoorBaseline -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false

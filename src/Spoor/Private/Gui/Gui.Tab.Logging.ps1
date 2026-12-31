@@ -14,7 +14,7 @@
                 return
             }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
-            Start-SpoorGuiAction -BusyText 'Loggingstatus wordt opgehaald...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Loggingstatus wordt opgehaald...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Log)
                 & $Log "Get-SpoorLoggingStatus voor: $($Computers -join ', ')"
                 Get-SpoorLoggingStatus -ConfigPath $ConfigPath -ComputerName $Computers
@@ -39,7 +39,7 @@
             $computers = Get-SpoorGuiSelectedComputerName
             if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
-            Start-SpoorGuiAction -BusyText 'Logging wordt aangezet...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Logging wordt aangezet...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Log)
                 & $Log "Enable-SpoorLogging voor: $($Computers -join ', ')"
                 Enable-SpoorLogging -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false
@@ -61,7 +61,7 @@
             if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             if (-not (Confirm-SpoorGuiAction -Message 'De audit-/logboekinstellingen worden teruggezet naar de oorspronkelijke waarde.' -ComputerName $computers)) { return }
-            Start-SpoorGuiAction -BusyText 'Logging wordt teruggedraaid...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Logging wordt teruggedraaid...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Log)
                 & $Log "Disable-SpoorLogging voor: $($Computers -join ', ')"
                 Disable-SpoorLogging -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false

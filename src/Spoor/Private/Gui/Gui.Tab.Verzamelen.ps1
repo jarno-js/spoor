@@ -30,7 +30,7 @@ function Initialize-SpoorGuiVerzamelenTab {
             $c.DgCollectionProgress.ItemsSource = $null
             $noVt = [bool]$c.ChkNoVirusTotal.IsChecked
             $noBaseline = [bool]$c.ChkNoBaselineCompare.IsChecked
-            Start-SpoorGuiAction -BusyText 'Sporen worden verzameld (dit kan enkele minuten duren)...' `
+            Start-SpoorGuiAction -BusyText 'Sporen worden verzameld (dit kan enkele minuten duren)...' -RequiresVault `
                 -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers, $collectors, $noVt, $noBaseline) -Action {
                 param($ConfigPath, $Computers, $Collectors, $NoVt, $NoBaseline, $Log)
                 & $Log "Invoke-SpoorCollection voor: $($Computers -join ', ') met $($Collectors -join ', ')"

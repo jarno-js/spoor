@@ -8,7 +8,7 @@
     $computers = Get-SpoorGuiSelectedComputerName
     if ($computers.Count -eq 0) { return }
     if (-not (Request-SpoorGuiVaultUnlock)) { return }
-    Start-SpoorGuiAction -BusyText 'Quarantainestatus wordt opgehaald...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+    Start-SpoorGuiAction -BusyText 'Quarantainestatus wordt opgehaald...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
         param($ConfigPath, $Computers, $Log)
         & $Log "Get-SpoorContainmentStatus voor: $($Computers -join ', ')"
         Get-SpoorContainmentStatus -ConfigPath $ConfigPath -ComputerName $Computers
@@ -51,7 +51,7 @@ function Initialize-SpoorGuiQuarantaineTab {
             if (-not (Confirm-SpoorGuiAction -Message 'Dit schakelt het netwerk van de pc vrijwel volledig uit (enkel de beheer-pc blijft bereikbaar).' -ComputerName $computers)) { return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             $reden = $c.TxtIsolateReason.Text
-            Start-SpoorGuiAction -BusyText 'Pc(s) worden geïsoleerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers, $reden) -Action {
+            Start-SpoorGuiAction -BusyText 'Pc(s) worden geïsoleerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers, $reden) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Reden, $Log)
                 & $Log "Invoke-SpoorContainment -Isolate voor: $($Computers -join ', ')"
                 Invoke-SpoorContainment -ConfigPath $ConfigPath -ComputerName $Computers -Isolate -Reason $Reden -Confirm:$false
@@ -73,7 +73,7 @@ function Initialize-SpoorGuiQuarantaineTab {
             if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
             if (-not (Confirm-SpoorGuiAction -Message 'De isolatie wordt opgeheven: de pc krijgt weer normale netwerktoegang.' -ComputerName $computers)) { return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
-            Start-SpoorGuiAction -BusyText 'Isolatie wordt opgeheven...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Isolatie wordt opgeheven...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Log)
                 & $Log "Undo-SpoorContainment voor: $($Computers -join ', ')"
                 Undo-SpoorContainment -ConfigPath $ConfigPath -ComputerName $Computers -Confirm:$false
