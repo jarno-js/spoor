@@ -53,14 +53,16 @@ function Initialize-SpoorGuiNetworkTab {
         Koppelt het tabblad Netwerk: beheer-IP wijzigen, en de heronboarding-wizard (4 stappen).
 
     .DESCRIPTION
-        De geneste -OnComplete-scriptblocks van de heronboarding-wizard (stap 3 en 4) gebruiken
-        .GetNewClosure() om $pcNaam vast te houden: $pcNaam is een LOKALE variabele van DEZE
-        Add_Click-aanroep, maar die binnenste scriptblocks worden pas later aangeroepen, vanuit
-        Start-SpoorGuiAction's EIGEN DispatcherTimer-tik (een andere aanroepcontext dan deze
-        Add_Click). Zonder closure zou $pcNaam daar niet meer bestaan (zie Write-SpoorGuiLog
-        voor de volledige uitleg: closure != functie-scope). De BUITENSTE Add_Click-scriptblocks
-        hebben die closure NIET nodig: ze roepen enkel modulefuncties aan en gebruiken hun eigen,
-        net-zelf-gedeclareerde lokale variabelen binnen hun eigen, meteen uitgevoerde scriptblock.
+        GEEN .GetNewClosure() op de geneste -OnComplete-scriptblocks van de heronboarding-wizard
+        (stap 3 en 4), ook al worden die pas later aangeroepen vanuit Start-SpoorGuiAction's
+        EIGEN DispatcherTimer-tik: .GetNewClosure() bindt een scriptblock aan een NIEUWE,
+        geïsoleerde dynamische module - private Spoor-functies (Show-SpoorGuiMessage,
+        Write-SpoorGuiLog, Update-SpoorGuiNetworkTab, ...) zijn daar NIET in te vinden, ook al
+        wordt het scriptblock meteen (synchroon) aangeroepen (zie Write-SpoorGuiLog voor het
+        bewijs). $pcNaam (lokaal aan deze Add_Click-aanroep) wordt daarom niet gesloten over,
+        maar expliciet TERUGGEGEVEN door de stap-3-actie ($PcNaam als laatste statement, dus als
+        $Resultaat in haar OnComplete); stap 4 heeft $pcNaam niet eens nodig, want
+        Test-SpoorConnections eigen resultaat bevat al ComputerName.
     #>
     param()
     $c = $script:SpoorGui.Controls
@@ -144,25 +146,27 @@ function Initialize-SpoorGuiNetworkTab {
             if (-not (Request-SpoorGuiVaultUnlock)) {
                 return
             }
-            Start-SpoorGuiAction -BusyText "$pcNaam opnieuw registreren..." -ArgumentList @($config.ConfigPath, $pcNaam, $registratiePadDialoog.SelectedPath) -Action {
+            Start-SpoorGuiAction -BusyText "$pcNaam opnieuw registreren..." -ArgumentList @($config.ConfigPath, $pcNaam, $registratiePadDialoog.SelectedPath) -RequiresVault -Action {
                 param($ConfigPath, $PcNaam, $RegistrationPath, $Log)
                 $commando = Get-SpoorEnvironmentCommand -Environment (Get-SpoorConfig -Path $ConfigPath).Environment -Operation 'Unregister'
                 & $commando -Config (Get-SpoorConfig -Path $ConfigPath) -ComputerName $PcNaam -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
                 & $Log "Oude registratie van $PcNaam verwijderd (indien aanwezig)."
                 Register-SpoorClient -ConfigPath $ConfigPath -RegistrationPath $RegistrationPath -ComputerName $PcNaam -Confirm:$false
+                # $PcNaam als laatste statement: wordt $Resultaat in de OnComplete hieronder, zodat
+                # die $pcNaam niet via .GetNewClosure() hoeft te vangen (zie de WAAROM-uitleg
+                # hierboven).
+                $PcNaam
             } -OnComplete {
                 param($Resultaat, $Fout)
-                # $Resultaat hoort bij het vaste OnComplete-contract van Start-SpoorGuiAction; deze
-                # afhandelaar heeft enkel $Fout nodig.
-                [void]$Resultaat
                 if ($Fout) {
                     Show-SpoorGuiMessage -Message "Opnieuw registreren is mislukt: $($Fout.Exception.Message)" -Icon 'Error'
                     return
                 }
+                $pcNaam = $Resultaat
                 Write-SpoorGuiLog -Message "$pcNaam opnieuw geregistreerd."
 
                 # Stap 4: verbindingstest
-                Start-SpoorGuiAction -BusyText "Verbinding met $pcNaam testen..." -ArgumentList @($script:SpoorGui.Config.ConfigPath, $pcNaam) -Action {
+                Start-SpoorGuiAction -BusyText "Verbinding met $pcNaam testen..." -ArgumentList @($script:SpoorGui.Config.ConfigPath, $pcNaam) -RequiresVault -Action {
                     param($ConfigPath, $PcNaam, $Log)
                     & $Log "Stap 4/4: Test-SpoorConnection voor $PcNaam..."
                     Test-SpoorConnection -ConfigPath $ConfigPath -ComputerName $PcNaam
@@ -172,10 +176,13 @@ function Initialize-SpoorGuiNetworkTab {
                         Show-SpoorGuiMessage -Message "De verbindingstest is mislukt: $($TestFout.Exception.Message)" -Icon 'Error'
                         return
                     }
+                    # $pcNaam komt uit Test-SpoorConnections EIGEN resultaat (ComputerName), niet
+                    # via closure: dit scriptblock wordt verderop (stap 4) opnieuw los van deze
+                    # aanroep aangeroepen.
                     $rij = @($TestResultaat | ConvertTo-SpoorGuiConnectionRow)[0]
-                    Show-SpoorGuiMessage -Message "Heronboarding van $pcNaam voltooid. Status: $($rij.Status). $($TestResultaat.Message)"
+                    Show-SpoorGuiMessage -Message "Heronboarding van $($rij.ComputerName) voltooid. Status: $($rij.Status). $($TestResultaat.Message)"
                     Update-SpoorGuiNetworkTab
-                }.GetNewClosure()
-            }.GetNewClosure()
+                }
+            }
         })
 }

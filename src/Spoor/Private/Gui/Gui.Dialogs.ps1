@@ -49,10 +49,14 @@ function Show-SpoorGuiTextInputDialog {
         meerdere keren na elkaar aangeroepen worden, telkens met een eigen dialoogvenster), en
         worden pas gebruikt zodra WPF de Click-gebeurtenis afvuurt - dus NA deze aanroep van
         Show-SpoorGuiTextInputDialog, vanuit een heel ANDERE aanroepcontext. Zonder closure zou
-        het scriptblock dan geen van beide meer kennen (closure != functie-scope, zie
-        Write-SpoorGuiLog). Dit is dus wel het juiste gebruik van .GetNewClosure(): het vangt
-        enkel LOKALE VARIABELEN van déze aanroep, geen functies (die blijven sowieso overal
-        zichtbaar, als echte modulefuncties).
+        het scriptblock dan geen van beide meer kennen. Dit mag hier WEL met .GetNewClosure(),
+        want deze twee scriptblocks roepen GEEN ENKELE private Spoor-functie aan (enkel
+        .DialogResult/.Focus()/.SelectAll() op hun eigen, meegegeven WPF-object) - .GetNewClosure()
+        bindt een scriptblock aan een NIEUWE, geïsoleerde dynamische module die de huidige
+        variabelen kopieert maar GEEN functiedefinities van de oorspronkelijke module meeneemt
+        (zie Write-SpoorGuiLog voor het bewijs), dus zodra een handler een private functie
+        (Write-SpoorGuiLog, Show-SpoorGuiMessage, ...) moet aanroepen, mag .GetNewClosure() hier
+        NIET meer gebruikt worden.
     #>
     param([string]$Title, [string]$Prompt, [string]$InitialValue = '')
     $venster = $script:SpoorGui.Window

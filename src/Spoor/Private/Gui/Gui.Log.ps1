@@ -11,12 +11,26 @@
         sessiestatus van de module zelf) en $script:-scope-variabelen terug - NOOIT een functie
         die enkel lokaal met "function X { ... }" binnen een ANDERE functie-aanroep gedefinieerd
         werd (die bestond enkel in die ene aanroep z'n lokale scope, en is dus allang verdwenen
-        tegen de tijd dat de knop echt ingedrukt wordt). .GetNewClosure() lost dat niet op: het
-        bindt het scriptblock aan een NIEUWE, geïsoleerde dynamische module die enkel de
-        VARIABELEN van dat moment kopieert, geen functiedefinities. Vandaar: elke hulpfunctie die
-        een GUI-gebeurtenis nodig heeft, staat hier als gewone, private modulefunctie (zie
-        Private/Gui/*.ps1), en haalt haar venstertoestand op uit het gedeelde, module-scoped
-        $script:SpoorGui (gezet in Show-SpoorConsoleWindow).
+        tegen de tijd dat de knop echt ingedrukt wordt).
+
+        OOK .GetNewClosure() lost dit niet op - zelfs niet bij een scriptblock dat meteen,
+        synchroon wordt aangeroepen (dit is dus GEEN kwestie van "wanneer" het scriptblock
+        aangeroepen wordt): het bindt het scriptblock aan een NIEUWE, geïsoleerde dynamische
+        module die enkel de HUIDIGE VARIABELEN kopieert, nooit functiedefinities van de module
+        waarin het scriptblock oorspronkelijk stond. Bewijs (vers proces, geen Spoor-module
+        nodig):
+            $m = New-Module -Name Proef -ScriptBlock {
+                function Priv { 'priv ok' }
+                function Pub { $x = 1; & ({ "x=$x"; Priv }.GetNewClosure()) }
+                Export-ModuleMember -Function Pub
+            }
+            Import-Module $m; Pub
+            # x=1
+            # Priv: The term 'Priv' is not recognized ...
+        Vandaar: elke hulpfunctie die een private Spoor-functie moet aanroepen vanuit een GUI-
+        gebeurtenis, staat hier als gewone, private modulefunctie (zie Private/Gui/*.ps1), en
+        haalt haar venstertoestand op uit het gedeelde, module-scoped $script:SpoorGui (gezet in
+        Initialize-SpoorGuiWindow) in plaats van over lokale variabelen te sluiten.
     #>
     param([string]$Message, [string]$Level = 'Info')
     $c = $script:SpoorGui.Controls

@@ -4,10 +4,14 @@
         Koppelt het tabblad Beheer: VirusTotal-sleutel, clientpakket, (de)registreren, testsuite.
 
     .DESCRIPTION
-        BtnRunTests' geneste DispatcherTimer.Add_Tick gebruikt .GetNewClosure() om $proces/$timer/
-        $uitvoerPad vast te houden: dat zijn lokale variabelen van DEZE ene Add_Click-aanroep, en
-        de tik wordt later aangeroepen vanuit de DispatcherTimer zelf (zie de uitleg in
-        Start-SpoorGuiAction).
+        GEEN .GetNewClosure(): BtnRunTests' geneste DispatcherTimer.Add_Tick heeft $proces en
+        $uitvoerPad nodig, maar die horen bij DEZE ene Add_Click-aanroep, en de tik wordt later
+        aangeroepen vanuit de DispatcherTimer zelf. .GetNewClosure() zou dat scriptblock aan een
+        NIEUWE, geïsoleerde dynamische module binden waarin Write-SpoorGuiLog/Set-SpoorGuiBusy
+        (private Spoor-functies) niet bestaan (zie Write-SpoorGuiLog voor het bewijs). In plaats
+        daarvan staat de nodige toestand op $timer.Tag, en leest de handler die via
+        param($sender, $e)/$sender.Tag - een scriptblock-literal in een modulefunctie blijft dan
+        gewoon aan de module zelf gebonden, zonder dat enige closure nodig is.
     #>
     param()
     $c = $script:SpoorGui.Controls
@@ -60,15 +64,17 @@
                 param($ConfigPath, $Destination, $Log)
                 & $Log "New-SpoorClientPackage naar '$Destination'..."
                 New-SpoorClientPackage -ConfigPath $ConfigPath -Destination $Destination -Force -Confirm:$false
+                # $Destination als laatste statement: wordt $Resultaat in de OnComplete hieronder,
+                # zodat die niet via .GetNewClosure() over $doel hoeft te sluiten (dat zou private
+                # functies als Write-SpoorGuiLog/Show-SpoorGuiMessage onbereikbaar maken, zie
+                # Write-SpoorGuiLog).
+                $Destination
             } -OnComplete {
                 param($Resultaat, $Fout)
-                # $Resultaat hoort bij het vaste OnComplete-contract van Start-SpoorGuiAction; deze
-                # afhandelaar heeft enkel $Fout nodig.
-                [void]$Resultaat
                 if ($Fout) { Show-SpoorGuiMessage -Message "Mislukt: $($Fout.Exception.Message)" -Icon 'Error'; return }
-                Write-SpoorGuiLog -Message "Clientpakket aangemaakt in '$doel\SpoorClient'."
-                Show-SpoorGuiMessage -Message "Clientpakket aangemaakt in '$doel\SpoorClient'."
-            }.GetNewClosure()
+                Write-SpoorGuiLog -Message "Clientpakket aangemaakt in '$Resultaat\SpoorClient'."
+                Show-SpoorGuiMessage -Message "Clientpakket aangemaakt in '$Resultaat\SpoorClient'."
+            }
         })
 
     $c.BtnBrowseRegistrationPath.Add_Click({
@@ -90,7 +96,7 @@
             }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             $registratiePad = $c.TxtRegistrationPath.Text
-            Start-SpoorGuiAction -BusyText 'Pc(s) worden geregistreerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $registratiePad, $computers) -Action {
+            Start-SpoorGuiAction -BusyText 'Pc(s) worden geregistreerd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $registratiePad, $computers) -RequiresVault -Action {
                 param($ConfigPath, $RegistrationPath, $Computers, $Log)
                 & $Log "Register-SpoorClient voor: $($Computers -join ', ')"
                 Register-SpoorClient -ConfigPath $ConfigPath -RegistrationPath $RegistrationPath -ComputerName $Computers -Confirm:$false
@@ -110,7 +116,10 @@
             $computers = Get-SpoorGuiSelectedComputerName
             if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
             if (-not (Confirm-SpoorGuiAction -Message 'De registratie wordt verwijderd op de BEHEER-pc (credential, vertrouwd certificaat). Voer Uninstall-SpoorClient.ps1 apart uit OP de doel-pc zelf om die kant ook terug te draaien.' -ComputerName $computers)) { return }
-            Start-SpoorGuiAction -BusyText 'Registratie wordt verwijderd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -Action {
+            # Unregister-SpoorClient verwijdert ook het wachtwoord van elke pc uit de kluis
+            # (Remove-Secret): heeft de kluis dus ontgrendeld nodig, net als Register-SpoorClient.
+            if (-not (Request-SpoorGuiVaultUnlock)) { return }
+            Start-SpoorGuiAction -BusyText 'Registratie wordt verwijderd...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {
                 param($ConfigPath, $Computers, $Log)
                 foreach ($naam in $Computers) {
                     & $Log "Unregister-SpoorClient voor $naam..."
@@ -150,18 +159,24 @@
 
             $timer = [System.Windows.Threading.DispatcherTimer]::new()
             $timer.Interval = [timespan]::FromMilliseconds(500)
+            # Toestand op $timer.Tag (geen .GetNewClosure(), zie de WAAROM-uitleg hierboven): de
+            # handler leest ze terug via $Afzender ($Afzender -eq $timer hier) in plaats van over
+            # $proces/$uitvoerPad te sluiten.
+            $timer.Tag = [PSCustomObject]@{ Process = $proces; OutputPath = $uitvoerPad }
             $timer.Add_Tick({
-                    if (-not $proces.HasExited) { return }
-                    $timer.Stop()
-                    if (Test-Path -LiteralPath $uitvoerPad -PathType Leaf) {
-                        foreach ($regel in (Get-Content -LiteralPath $uitvoerPad)) {
+                    param($Afzender)
+                    $toestand = $Afzender.Tag
+                    if (-not $toestand.Process.HasExited) { return }
+                    $Afzender.Stop()
+                    if (Test-Path -LiteralPath $toestand.OutputPath -PathType Leaf) {
+                        foreach ($regel in (Get-Content -LiteralPath $toestand.OutputPath)) {
                             Write-SpoorGuiLog -Message $regel
                         }
-                        Remove-Item -LiteralPath $uitvoerPad -Force -ErrorAction SilentlyContinue
+                        Remove-Item -LiteralPath $toestand.OutputPath -Force -ErrorAction SilentlyContinue
                     }
-                    Write-SpoorGuiLog -Message "Testsuite klaar (exitcode $($proces.ExitCode))."
+                    Write-SpoorGuiLog -Message "Testsuite klaar (exitcode $($toestand.Process.ExitCode))."
                     Set-SpoorGuiBusy -Busy $false
-                }.GetNewClosure())
+                })
             $timer.Start()
         })
 }

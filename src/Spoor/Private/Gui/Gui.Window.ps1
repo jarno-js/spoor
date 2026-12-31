@@ -20,18 +20,33 @@
         op dat moment zogezegd nog "actief" houdt. Zo'n los aangeroepen scriptblock vindt enkel
         MODULEFUNCTIES (de sessiestatus van de module zelf) en $script:-scope-variabelen terug -
         nooit een functie die via "function X {...}" enkel LOKAAL bestond in deze functieaanroep,
-        want die lokale scope is voor WPF onzichtbaar. .GetNewClosure() lost dat niet op: het
-        bindt het scriptblock aan een NIEUWE, geïsoleerde dynamische module die enkel de
-        VARIABELEN van dat moment kopieert, geen functiedefinities (vandaar de fout "... is not
-        recognized" bij een klik). Daarom staan alle hulpfuncties nu als gewone, private
-        MODULEFUNCTIES in Private/Gui/*.ps1, en halen ze hun venstertoestand op uit het
-        gedeelde, module-scoped $script:SpoorGui (Controls/Window/Config/VaultUnlocked/
+        want die lokale scope is voor WPF onzichtbaar. Daarom staan alle hulpfuncties nu als
+        gewone, private MODULEFUNCTIES in Private/Gui/*.ps1, en halen ze hun venstertoestand op
+        uit het gedeelde, module-scoped $script:SpoorGui (Controls/Window/Config/VaultUnlocked/
         VaultPassword/CurrentAction/SelectedRun/ActionButtons), in plaats van uit lokale
-        variabelen van deze ene functieaanroep. .GetNewClosure() blijft wel nodig (en wordt dus
-        ook nog gebruikt) telkens een scriptblock een LOKALE variabele van zijn eigen, specifieke
-        aanroep moet vasthouden voor later gebruik (bv. $pcNaam in de heronboarding-wizard, of
-        $dialoog in een invoerdialoog) - dat is geen functie-scope-probleem, maar het normale,
-        bedoelde gebruik van een closure.
+        variabelen van deze ene functieaanroep.
+
+        OOK .GetNewClosure() LOST DIT NIET OP, EN WORDT DAAROM BIJNA NERGENS MEER GEBRUIKT: het
+        bindt een scriptblock aan een NIEUWE, geïsoleerde dynamische module die de huidige
+        VARIABELEN kopieert, maar GEEN functiedefinities van de module waarin het scriptblock
+        oorspronkelijk stond - ook niet als het scriptblock verder gewoon normaal (zelfs
+        synchroon) aangeroepen wordt. Bewijs (vers proces, geen Spoor-module nodig):
+            $m = New-Module -Name Proef -ScriptBlock {
+                function Priv { 'priv ok' }
+                function Pub { $x = 1; & ({ "x=$x"; Priv }.GetNewClosure()) }
+                Export-ModuleMember -Function Pub
+            }
+            Import-Module $m; Pub
+            # x=1
+            # Priv: The term 'Priv' is not recognized ...
+        Een handler die een private Spoor-functie aanroept (Write-SpoorGuiLog, Show-
+        SpoorGuiMessage, Update-SpoorGui*Tab, ...) mag dus NOOIT .GetNewClosure() gebruiken; de
+        toestand die ze nodig heeft, komt op het WPF-object zelf te staan ($timer.Tag,
+        $Resultaat van Start-SpoorGuiAction, ...), uitgelezen via param($sender, $e)/$sender.Tag
+        of via het resultaat. .GetNewClosure() komt enkel nog voor bij een handvol dialoog-
+        knoppen (Gui.Dialogs.ps1/Gui.Vault.ps1) die ENKEL lokale WPF-objecten aanraken
+        ($dialoog.DialogResult = $true, Clipboard::SetText) en expliciet GEEN private functie
+        aanroepen - daar is het onschadelijk en nodig om dat ene lokale object vast te houden.
     #>
     [CmdletBinding()]
     # 'System.Windows.Window' als TEKST, geen typeliteral ([System.Windows.Window]): een
