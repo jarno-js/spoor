@@ -39,6 +39,20 @@
         ze wordt daarom altijd via het moduleobject zelf aangeroepen (& $module { ... }), het
         exact mechanisme waarmee Pester's InModuleScope een private functie bereikt.
 
+        WPF VROEG LADEN: Add-Type voor PresentationFramework/PresentationCore/WindowsBase
+        gebeurt HIER, als allereerste stap, VOOR er ook maar iets van de module aangeroepen
+        wordt. Reden: Initialize-SpoorGuiWindow (Private/Gui/Gui.Window.ps1) heeft een
+        [OutputType(...)]-attribuut; zo'n attribuut wordt opgelost op het moment dat die functie
+        voor het EERST aangeroepen wordt. In een VERS pwsh-proces (geen enkele eerdere WPF-
+        aanroep in deze sessie) bestond het type System.Windows.Window dan nog nergens, wat
+        "Unable to find type [System.Windows.Window]" gaf, gevolgd door "You cannot call a
+        method on a null-valued expression" (het venster werd nooit teruggegeven). Dit werkte
+        toevallig wel in testsessies, omdat andere tests WPF daar al eerder geladen hadden. Ook
+        de STA-runspace hieronder laadt WPF daarom opnieuw zelf (een nieuwe runspace deelt verder
+        niets, maar geladen .NET-assembly's zijn PROCESBREED: eenmaal geladen in één runspace
+        blijven ze voor de rest van het proces beschikbaar - dit is dus puur een extra vangnet,
+        voor het geval deze STA-runspace ooit zonder de hoofdthread opgestart zou worden).
+
     .PARAMETER ConfigPath
         Optioneel pad naar het .psd1-configuratiebestand. Zonder deze parameter: $env:SPOOR_CONFIG,
         en anders 'config\Spoor.config.psd1' naast de module.
@@ -60,6 +74,8 @@
         [string]
         $ConfigPath
     )
+
+    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms -ErrorAction Stop
 
     $opgelostPad = Resolve-SpoorGuiConfigPath -ConfigPath $ConfigPath
     $env:SPOOR_CONFIG = $opgelostPad
@@ -83,6 +99,10 @@
         $ps.Runspace = $staRunspace
         [void]$ps.AddScript({
                 param($ManifestPad, $Pad)
+                # Zie de WPF-VROEG-LADEN-uitleg hierboven: vóór Import-Module, vóór enige
+                # WPF-type ergens in de module gebruikt wordt (ook al is dat normaal al gebeurd
+                # in de hoofdthread - dit is een extra vangnet voor deze eigen runspace).
+                Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms -ErrorAction Stop
                 Import-Module -Name $ManifestPad -Force -ErrorAction Stop
                 $module = Get-Module -Name 'Spoor' | Select-Object -First 1
                 & $module { param($Pad) Show-SpoorConsoleWindow -ConfigPath $Pad } $Pad

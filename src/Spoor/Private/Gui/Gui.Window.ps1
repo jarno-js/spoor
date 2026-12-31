@@ -34,7 +34,15 @@
         bedoelde gebruik van een closure.
     #>
     [CmdletBinding()]
-    [OutputType([System.Windows.Window])]
+    # 'System.Windows.Window' als TEKST, geen typeliteral ([System.Windows.Window]): een
+    # typeliteral in een attribuut wordt opgelost zodra deze functie voor het eerst aangeroepen
+    # wordt (NIET pas wanneer de Add-Type hieronder al gedraaid heeft - die staat verderop in
+    # dezelfde functie, dus nog niet uitgevoerd op het moment dat PowerShell deze functie
+    # compileert). In een VERS proces waar PresentationFramework nog nergens geladen is, geeft
+    # dat "Unable to find type [System.Windows.Window]". Show-SpoorConsole laadt WPF daarom nu
+    # zelf AL VOOR ze deze functie aanroept (zie Show-SpoorConsole.ps1); deze tekstvorm maakt die
+    # volgorde bovendien niet strikt nodig voor DEZE regel specifiek, als extra vangnet.
+    [OutputType('System.Windows.Window')]
     param(
         [Parameter(Mandatory)]
         [string]
