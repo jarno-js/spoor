@@ -20,6 +20,11 @@ Describe 'New-SpoorWorkgroupSession' {
         $script:Config = New-SpoorTestConfig -OutputPath $script:Uitvoer
         New-SpoorTestClientFile -OutputPath $script:Uitvoer | Out-Null
         Mock -ModuleName Spoor -CommandName Write-SpoorLog
+        # Geen lokale interfaces: Resolve-SpoorWorkgroupAddress' eigen herschikking (Sort-
+        # SpoorAddressByLocalSubnet, deel 12) laat de registratievolgorde dan ongemoeid, zodat
+        # deze tests niet afhangen van het ECHTE netwerk van de pc waarop ze draaien (192.168.1.x
+        # en 10.0.0.x hieronder zijn net veelgebruikte, mogelijk ECHTE lokale subnetten).
+        Mock -ModuleName Spoor -CommandName Get-NetIPAddress -MockWith { @() }
         Mock -ModuleName Spoor -CommandName Test-SpoorWorkgroupSecret -MockWith { $true }
         Mock -ModuleName Spoor -CommandName Get-Secret -MockWith { [pscredential]::new('PC-01\spoor-admin', [securestring]::new()) }
         Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress -MockWith { '192.168.1.21' }

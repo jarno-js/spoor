@@ -14,6 +14,12 @@ AfterAll {
 Describe 'Resolve-SpoorWorkgroupAddress' {
     BeforeEach {
         Mock -ModuleName Spoor -CommandName Write-SpoorLog
+        # Geen lokale interfaces (dus niets "lokaal"): Group-SpoorAddressByLocalSubnet laat de
+        # volgorde dan ongemoeid, zodat de bestaande "in volgorde"-tests hieronder niet
+        # toevallig afhangen van het ECHTE netwerk van de pc waarop de tests draaien. De
+        # eigen tests van Group-SpoorAddressByLocalSubnet (tests/Private) dekken het
+        # herschikken zelf al grondig.
+        Mock -ModuleName Spoor -CommandName Get-NetIPAddress -MockWith { @() }
     }
 
     It 'geeft het geregistreerde IPv4-adres terug waarnaar de naam resolvet (nooit de naam zelf)' {
@@ -64,6 +70,30 @@ Describe 'Resolve-SpoorWorkgroupAddress' {
 
         { Invoke-Resolve -Parameters @{ ComputerName = 'PC-01'; IPv4Address = @('192.168.1.21', '10.0.0.5'); Port = 5986 } } |
             Should -Throw -ExpectedMessage '*IP-adres gewijzigd*Initialize-SpoorClient*Register-SpoorClient*'
+    }
+
+    It 'probeert eerst het geregistreerde adres in hetzelfde subnet als een lokale netwerkkaart (deel 12: host-only beheernetwerk)' {
+        # Zoals een VM met zowel een NAT- (10.0.2.15, op ELKE VM hetzelfde en dus NOOIT
+        # bereikbaar vanaf de beheer-pc) als een host-only-kaart (192.168.56.x): zonder de
+        # herschikking zou Resolve-SpoorWorkgroupAddress eerst 10.0.2.15 proberen, gewoon
+        # omdat dat toevallig het EERSTE geregistreerde adres is.
+        Mock -ModuleName Spoor -CommandName Get-NetIPAddress -MockWith {
+            [PSCustomObject]@{ IPAddress = '192.168.56.10'; PrefixLength = 24 }
+        }
+        Mock -ModuleName Spoor -CommandName Get-SpoorHostAddress
+        $global:SpoorTestVolgorde = [System.Collections.Generic.List[string]]::new()
+        Mock -ModuleName Spoor -CommandName Test-SpoorTcpPort -MockWith {
+            $global:SpoorTestVolgorde.Add($ComputerName)
+            $ComputerName -eq '192.168.56.21'
+        }
+
+        $resultaat = Invoke-Resolve -Parameters @{ ComputerName = 'PC-01'; IPv4Address = @('10.0.2.15', '192.168.56.21'); Port = 5986 }
+
+        $resultaat | Should -Be '192.168.56.21'
+        # Het bewijs dat ECHT eerst het lokale subnet geprobeerd werd, en niet toevallig de
+        # oorspronkelijke registratievolgorde (waar 10.0.2.15 nu net EERST in stond):
+        $global:SpoorTestVolgorde | Should -Be @('192.168.56.21')
+        Remove-Variable -Name SpoorTestVolgorde -Scope Global -ErrorAction SilentlyContinue
     }
 
     It 'geeft een duidelijke fout als er geen enkel geregistreerd IPv4-adres is' {
