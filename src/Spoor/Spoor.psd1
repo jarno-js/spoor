@@ -29,6 +29,7 @@
         'New-SpoorSession',
         'Register-SpoorClient',
         'Set-SpoorBaseline',
+        'Show-SpoorConsole',
         'Test-SpoorConfig',
         'Test-SpoorConnection',
         'Test-SpoorEvidencePackage',
