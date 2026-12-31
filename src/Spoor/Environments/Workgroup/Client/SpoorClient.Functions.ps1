@@ -418,15 +418,30 @@ function New-SpoorClientCertificate {
 
     .DESCRIPTION
         Zoekt in Cert:\LocalMachine\My naar een geldig certificaat met FriendlyName
-        'Spoor WinRM' (minstens nog 30 dagen geldig, Subject 'CN=<computernaam>', en met
-        de huidige computernaam in de Subject Alternative Name). Is er geen bruikbaar
-        certificaat, dan wordt een nieuw self-signed certificaat gemaakt met diezelfde
-        Subject en een Subject Alternative Name die zowel de computernaam (DNS) als elk
-        huidig IPv4-adres bevat (behalve loopback en APIPA): zo kan de beheer-pc achteraf
-        verbinden met deze pc op naam ÉN op IP-adres, en klopt het certificaat in beide
-        gevallen met waarnaar verbonden wordt. De Subject is ook nodig omdat Set-SpoorClientWinRM
-        de WinRM-listener aanmaakt met -HostName <computernaam>, en WinRM die HostName
-        vergelijkt met de CN van het certificaat.
+        'Spoor WinRM' (minstens nog 30 dagen geldig, Subject 'CN=<computernaam>', met
+        de huidige computernaam in de Subject Alternative Name, EN met ELK huidig
+        IPv4-adres van deze pc in diezelfde SAN). Die laatste controle is nodig omdat een
+        SAN enkel het adres toelaat dat ERIN staat: is het IP-adres van deze pc gewijzigd
+        (nieuwe netwerkkaart, nieuwe DHCP-lease, ...) sinds het certificaat gemaakt werd,
+        dan zou de beheer-pc verbinden op een adres dat niet in de SAN staat, en weigert
+        WinRM de TLS-verbinding - ook al is het certificaat verder nog perfect geldig. Is
+        er geen bruikbaar certificaat, dan wordt een nieuw self-signed certificaat gemaakt
+        met diezelfde Subject en een Subject Alternative Name die zowel de computernaam
+        (DNS) als elk huidig IPv4-adres bevat (behalve loopback en APIPA): zo kan de
+        beheer-pc achteraf verbinden met deze pc op naam ÉN op IP-adres, en klopt het
+        certificaat in beide gevallen met waarnaar verbonden wordt. De Subject is ook
+        nodig omdat Set-SpoorClientWinRM de WinRM-listener aanmaakt met -HostName
+        <computernaam>, en WinRM die HostName vergelijkt met de CN van het certificaat.
+
+        Een EVENTUEEL verouderd certificaat (met dezelfde FriendlyName, maar een oud
+        IP-adres in de SAN) wordt bewust NIET verwijderd: WinRM gebruikt enkel het
+        certificaat waaraan Set-SpoorClientWinRM de listener koppelt (de aanroeper van
+        deze functie geeft precies DIT nieuwe certificaat door), dus het oude certificaat
+        heeft verder geen enkel effect meer. Het heeft bovendien een NIET-exporteerbare
+        private key (KeyExportPolicy NonExportable): die kan toch nergens anders meer voor
+        gebruikt worden. Opruimen zou dus enkel cosmetisch zijn, en niet zonder risico (een
+        volgende Initialize-SpoorClient-run die toevallig tussen de verwijdering en de
+        nieuwe aanmaak crasht, zou dan zonder ENKEL bruikbaar certificaat achterblijven).
 
     .EXAMPLE
         New-SpoorClientCertificate
@@ -439,24 +454,37 @@ function New-SpoorClientCertificate {
 
     $friendlyName = 'Spoor WinRM'
     $computerNaam = $env:COMPUTERNAME
+    $huidigeAdressen = @(Get-SpoorClientIPv4Address)
 
-    $bestaandCertificaat = Get-ChildItem -Path 'Cert:\LocalMachine\My' |
-        Where-Object {
-            $_.FriendlyName -eq $friendlyName -and
-            $_.NotAfter -ge (Get-Date).AddDays(30) -and
-            $_.Subject -eq "CN=$computerNaam" -and
-            $_.DnsNameList.Unicode -contains $computerNaam
-        } |
-        Sort-Object -Property NotAfter -Descending |
-        Select-Object -First 1
+    $kandidaten = @(Get-ChildItem -Path 'Cert:\LocalMachine\My' |
+            Where-Object {
+                $_.FriendlyName -eq $friendlyName -and
+                $_.NotAfter -ge (Get-Date).AddDays(30) -and
+                $_.Subject -eq "CN=$computerNaam" -and
+                $_.DnsNameList.Unicode -contains $computerNaam
+            } |
+            Sort-Object -Property NotAfter -Descending)
 
-    if ($null -ne $bestaandCertificaat) {
-        return $bestaandCertificaat
+    foreach ($kandidaat in $kandidaten) {
+        # 2.5.29.17 = Subject Alternative Name. .Format() is TAALAFHANKELIJK ("IP Address="
+        # op een Engelse Windows, iets anders op een Nederlandse); in plaats van op dat label
+        # te zoeken, halen we gewoon elk IPv4-patroon uit de opgemaakte tekst - een DNS-naam
+        # in dezelfde SAN ziet er nooit zo uit, dus dat blijft voldoende specifiek, ongeacht
+        # de taal van deze Windows.
+        $sanExtensie = $kandidaat.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' } | Select-Object -First 1
+        $sanAdressen = @()
+        if ($null -ne $sanExtensie) {
+            $sanAdressen = @([regex]::Matches($sanExtensie.Format($false), '\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b') | ForEach-Object { $_.Value })
+        }
+        $ontbrekendAdres = @($huidigeAdressen | Where-Object { $sanAdressen -notcontains $_ })
+        if ($ontbrekendAdres.Count -eq 0) {
+            return $kandidaat
+        }
     }
 
     $sanOnderdelen = New-Object -TypeName 'System.Collections.Generic.List[string]'
     $sanOnderdelen.Add("DNS=$computerNaam")
-    foreach ($ipAdres in Get-SpoorClientIPv4Address) {
+    foreach ($ipAdres in $huidigeAdressen) {
         $sanOnderdelen.Add("IPAddress=$ipAdres")
     }
     $sanTekst = '2.5.29.17={text}' + ($sanOnderdelen -join '&')

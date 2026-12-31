@@ -26,10 +26,27 @@ BeforeAll {
         .SYNOPSIS
             Bouwt een volledig in-memory X509Certificate2 op, zonder enige certificaatopslag
             (Cert:\CurrentUser\My of Cert:\LocalMachine\My) aan te raken.
+
+        .PARAMETER IPAddresses
+            Optioneel: zet een ECHTE Subject Alternative Name (IP Address-items) op het
+            certificaat, zodat tests tegen de ECHTE .Extensions/.Format()-uitlezing in
+            New-SpoorClientCertificate kunnen draaien in plaats van tegen een nagemaakt veld.
         #>
+        param([string]$Subject = 'CN=SpoorTest', [string[]]$DnsNames = @(), [string[]]$IPAddresses = @())
+
         $rsa = [System.Security.Cryptography.RSA]::Create(2048)
         $aanvraag = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
-            'CN=SpoorTest', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $Subject, $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        if ($DnsNames.Count -gt 0 -or $IPAddresses.Count -gt 0) {
+            $sanBuilder = [System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+            foreach ($naam in $DnsNames) {
+                $sanBuilder.AddDnsName($naam)
+            }
+            foreach ($adres in $IPAddresses) {
+                $sanBuilder.AddIpAddress([System.Net.IPAddress]::Parse($adres))
+            }
+            $aanvraag.CertificateExtensions.Add($sanBuilder.Build())
+        }
         return $aanvraag.CreateSelfSigned([datetimeoffset]::UtcNow.AddDays(-1), [datetimeoffset]::UtcNow.AddYears(1))
     }
 }
@@ -176,21 +193,45 @@ Describe 'Set-SpoorClientFirewall' {
 }
 
 Describe 'New-SpoorClientCertificate' {
-    It 'hergebruikt een geldig bestaand certificaat met de juiste Subject, in plaats van een nieuwe aan te maken' {
+    It 'hergebruikt een geldig bestaand certificaat met de juiste Subject en het huidige IP-adres in de SAN' {
         $computerNaam = $env:COMPUTERNAME
-        $bestaandCertificaat = [PSCustomObject]@{
-            FriendlyName = 'Spoor WinRM'
-            NotAfter     = (Get-Date).AddYears(1)
-            Subject      = "CN=$computerNaam"
-            DnsNameList  = [PSCustomObject]@{ Unicode = $computerNaam }
-        }
+        $bestaandCertificaat = New-TestCertificaat -Subject "CN=$computerNaam" -DnsNames @($computerNaam) -IPAddresses @('192.168.1.50')
+        $bestaandCertificaat.FriendlyName = 'Spoor WinRM'
+        $bestaandCertificaat | Add-Member -MemberType NoteProperty -Name NotAfter -Value (Get-Date).AddYears(1) -Force
         Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { $bestaandCertificaat }
+        Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.1.50') }
         Mock -CommandName New-SelfSignedCertificate
 
         $resultaat = New-SpoorClientCertificate -Confirm:$false
 
         $resultaat | Should -Be $bestaandCertificaat
         Should -Invoke -CommandName New-SelfSignedCertificate -Times 0
+    }
+
+    It 'hergebruikt een bestaand certificaat NIET als het huidige IP-adres (na een IP-wijziging) niet in de SAN staat' {
+        # Zie BUG: na een IP-wijziging (bv. host-only-kaart erbij, of een andere DHCP-lease)
+        # bevat de SAN van het oude certificaat nog het VORIGE adres (hier 10.0.2.15); de
+        # beheer-pc verbindt nu op 192.168.56.10, en dat adres staat er niet in. Het
+        # certificaat moet dan NIET hergebruikt worden, ook al is het verder nog geldig en
+        # heeft het de juiste Subject/DNS-naam.
+        $computerNaam = $env:COMPUTERNAME
+        $verouderdCertificaat = New-TestCertificaat -Subject "CN=$computerNaam" -DnsNames @($computerNaam) -IPAddresses @('10.0.2.15')
+        $verouderdCertificaat.FriendlyName = 'Spoor WinRM'
+        $verouderdCertificaat | Add-Member -MemberType NoteProperty -Name NotAfter -Value (Get-Date).AddYears(1) -Force
+        $nieuwCertificaat = New-TestCertificaat -Subject "CN=$computerNaam" -DnsNames @($computerNaam) -IPAddresses @('192.168.56.10')
+        Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { $verouderdCertificaat }
+        Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.56.10') }
+        Mock -CommandName New-SelfSignedCertificate -MockWith { $nieuwCertificaat }
+
+        $resultaat = New-SpoorClientCertificate -Confirm:$false
+
+        Should -Invoke -CommandName New-SelfSignedCertificate -Times 1 -Exactly -ParameterFilter {
+            ($TextExtension -join '') -like '*IPAddress=192.168.56.10*'
+        }
+        # Het resultaat (en dus de thumbprint die Set-SpoorClientWinRM straks krijgt, zie
+        # Initialize-SpoorClient.ps1) is het NIEUWE certificaat, niet het verouderde.
+        $resultaat.Thumbprint | Should -Be $nieuwCertificaat.Thumbprint
+        $resultaat.Thumbprint | Should -Not -Be $verouderdCertificaat.Thumbprint
     }
 
     It 'hergebruikt een oud certificaat ZONDER de juiste Subject niet' {
