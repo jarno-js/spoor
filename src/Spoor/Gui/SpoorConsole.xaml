@@ -59,6 +59,12 @@
                 <TextBlock Text="{Binding Status}" VerticalAlignment="Center" />
             </StackPanel>
         </DataTemplate>
+
+        <!-- Aanvinkbare namenlijst (pc's, collectors): een gewoon selectievakje per item,
+             rechtstreeks gebonden aan een IsChecked-eigenschap op het item zelf. -->
+        <DataTemplate x:Key="SjabloonAanvinkbareNaam">
+            <CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="2" />
+        </DataTemplate>
     </Window.Resources>
 
     <Grid Margin="12">
@@ -91,7 +97,7 @@
 
                 <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Margin="0,10,0,0">
                     <TextBlock Text="Pc's:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
-                    <ListBox x:Name="LstComputers" Width="560" Height="76" SelectionMode="Multiple"
+                    <ListBox x:Name="LstComputers" Width="560" Height="76" ItemTemplate="{StaticResource SjabloonAanvinkbareNaam}"
                              ToolTip="De pc's uit Computers in de configuratie. Elk tabblad werkt met de aangevinkte pc's." />
                     <StackPanel Margin="8,0,0,0" VerticalAlignment="Top">
                         <Button x:Name="BtnSelectAllComputers" Content="Alles" Margin="0,0,0,6" />
@@ -253,7 +259,7 @@
 
                     <StackPanel Grid.Column="0" Margin="0,0,10,0">
                         <TextBlock Text="Collectors" Style="{StaticResource Kop}" />
-                        <ListBox x:Name="LstCollectors" Height="220" SelectionMode="Multiple"
+                        <ListBox x:Name="LstCollectors" Height="220" ItemTemplate="{StaticResource SjabloonAanvinkbareNaam}"
                                  ToolTip="De collectors uit Collectors.Enabled in de configuratie." />
                         <CheckBox x:Name="ChkNoVirusTotal" Content="Geen VirusTotal-controle (-NoVirusTotal)" Margin="0,12,0,4" />
                         <CheckBox x:Name="ChkNoBaselineCompare" Content="Niet met baseline vergelijken (-NoBaselineCompare)" Margin="0,0,0,12" />
@@ -459,7 +465,11 @@
                 <TextBlock x:Name="TxtStatusBar" Text="Gereed." />
             </StatusBarItem>
             <StatusBarItem HorizontalAlignment="Right">
-                <ProgressBar x:Name="PbBezig" Width="160" Height="14" IsIndeterminate="False" Visibility="Collapsed" />
+                <StackPanel Orientation="Horizontal">
+                    <ProgressBar x:Name="PbBezig" Width="160" Height="14" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,8,0" />
+                    <Button x:Name="BtnCancelAction" Content="Annuleren" Visibility="Collapsed"
+                            ToolTip="Breekt de lopende actie af (waar dat kan)." />
+                </StackPanel>
             </StatusBarItem>
         </StatusBar>
     </Grid>

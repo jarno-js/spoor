@@ -79,6 +79,7 @@ Describe 'SpoorConsole.xaml' -Tag 'Gui' -Skip:(-not $script:KanWpf) {
             @{ Naam = 'BtnUnregisterClient' }, @{ Naam = 'ChkTestsIncludeIntegration' }, @{ Naam = 'BtnRunTests' }
             # Log en statusbalk
             @{ Naam = 'TxtLog' }, @{ Naam = 'BtnCopyLog' }, @{ Naam = 'TxtStatusBar' }, @{ Naam = 'PbBezig' }
+            @{ Naam = 'BtnCancelAction' }
         ) {
             $script:Venster.FindName($Naam) | Should -Not -BeNullOrEmpty
         }
