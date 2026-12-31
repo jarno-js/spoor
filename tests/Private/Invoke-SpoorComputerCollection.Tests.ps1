@@ -63,3 +63,49 @@ Describe 'Invoke-SpoorComputerCollection: maximale duur per collector (Fix 4)' {
         Should -Invoke -ModuleName Spoor -CommandName Invoke-SpoorCollectorRun -Times 1 -Exactly -ParameterFilter { $Collector.Name -eq 'Beta' -and $MaxDurationSeconds -eq 900 }
     }
 }
+
+Describe 'Invoke-SpoorComputerCollection: een crashende collector mag de andere niet meeslepen (VM-eindtest, deel 12)' {
+    # BEWUST Invoke-SpoorCollectorRun hier NIET mocken (in tegenstelling tot hierboven): dit
+    # moet de ECHTE foutafhandeling van Invoke-SpoorCollectorRun EN van Invoke-SpoorComputerCollection
+    # samen bewijzen, met een ECHTE Set-StrictMode-fout (zoals Get-MemberViaAdsi's '.Properties'-
+    # adapterfout, zie Collectors/Accounts.Tests.ps1), niet enkel een gemockte envelop.
+    BeforeEach {
+        $script:Pad = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString())
+        Mock -ModuleName Spoor -CommandName Write-SpoorLog
+        Mock -ModuleName Spoor -CommandName Write-Progress
+    }
+
+    It 'geeft enkel de crashende collector Status Fout; de andere blijven OK' {
+        $collectors = @(
+            (New-NepCollector -Naam 'Processes' -Extra @{ Id = 'C1'; ScriptBlock = [scriptblock]::Create('param([hashtable]$Options) [PSCustomObject]@{ RecordType = "Process" }') })
+            (New-NepCollector -Naam 'Accounts' -Extra @{
+                    Id          = 'C3'
+                    ScriptBlock = [scriptblock]::Create(@'
+param([hashtable]$Options)
+Set-StrictMode -Version Latest
+$lid = [PSCustomObject]@{ Bestaat = $true }
+# Precies de fout uit de VM-eindtest: een eigenschap die niet bestaat, onder StrictMode.
+$null = $lid.NietBestaandeEigenschap
+'@)
+                })
+            (New-NepCollector -Naam 'System' -Extra @{ Id = 'C6'; ScriptBlock = [scriptblock]::Create('param([hashtable]$Options) [PSCustomObject]@{ RecordType = "System" }') })
+        )
+
+        $resultaten = Invoke-Verzamelen -Config @{} -Collector $collectors
+
+        ($resultaten | Where-Object Collector -EQ 'Processes').Status | Should -Be 'OK'
+        ($resultaten | Where-Object Collector -EQ 'Accounts').Status | Should -Be 'Fout'
+        ($resultaten | Where-Object Collector -EQ 'Accounts').Message | Should -Match 'NietBestaandeEigenschap'
+        ($resultaten | Where-Object Collector -EQ 'System').Status | Should -Be 'OK'
+
+        # Geen aparte "hele pc mislukt"-regel (die krijgt ComputerName maar GEEN CollectorId,
+        # zie Invoke-SpoorComputerCollection): deze pc is 'Onvolledig', niet 'Fout'.
+        @($resultaten | Where-Object { $null -eq $_.CollectorId }).Count | Should -Be 0
+
+        $collectionJson = Get-Content -LiteralPath (Join-Path -Path $script:Pad -ChildPath 'PC-01\collection.json') -Raw | ConvertFrom-Json
+        $collectionJson.Status | Should -Be 'Onvolledig'
+        ($collectionJson.Collectors | Where-Object Collector -EQ 'Processes').Status | Should -Be 'OK'
+        ($collectionJson.Collectors | Where-Object Collector -EQ 'Accounts').Status | Should -Be 'Fout'
+        ($collectionJson.Collectors | Where-Object Collector -EQ 'System').Status | Should -Be 'OK'
+    }
+}

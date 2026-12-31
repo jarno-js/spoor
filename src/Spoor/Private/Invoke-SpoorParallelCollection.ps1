@@ -151,11 +151,39 @@
                     continue
                 }
                 try {
-                    $resultatenPerPc[$naam] = @(Receive-Job -Job $job -ErrorAction Stop)
-                    $toestand[$naam] = if ($job.State -eq 'Completed') { 'Klaar' } else { 'Fout' }
+                    # -ErrorAction Continue (NIET Stop) is hier ESSENTIEEL: Receive-Job SPEELT de
+                    # stream-records van de thread AF in deze pipeline, en -ErrorAction geldt dan
+                    # ook voor DIE afgespeelde records. Eén niet-stoppende Write-Error die ergens
+                    # in de thread terechtkwam (bv. Write-SpoorLog -Level Error) zou met -Stop deze
+                    # HELE aanroep laten mislukken EN alle al wél verzamelde, geldige per-collector
+                    # resultaten van Invoke-SpoorComputerCollection weggooien - exact het "één fout
+                    # collector doet de hele pc falen"-gedrag uit de VM-eindtest (deel 12), hier op
+                    # het niveau van de parallelle verzameling in plaats van één collector.
+                    $uitvoer = @(Receive-Job -Job $job -ErrorAction Continue 2>&1)
+                    $resultatenPerPc[$naam] = @($uitvoer | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+                    if ($resultatenPerPc[$naam].Count -gt 0) {
+                        # Invoke-SpoorComputerCollection gaf wél degelijk (gedeeltelijke of
+                        # volledige) resultaten terug: die blijven gewoon staan, ongeacht of er
+                        # daarnaast toevallig ook nog een losse foutregel meekwam.
+                        $toestand[$naam] = if ($job.State -eq 'Completed') { 'Klaar' } else { 'Fout' }
+                    } else {
+                        # ECHT niets bruikbaars terug (de thread crashte zelf, bv. Import-Module
+                        # mislukt, nog voor Invoke-SpoorComputerCollection ook maar iets kon
+                        # teruggeven): dat mag de andere pc's niet meesleuren, enkel een eigen
+                        # foutresultaat voor DEZE pc geven.
+                        $foutRecords = @($uitvoer | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+                        $foutmelding = if ($foutRecords.Count -gt 0) { $foutRecords[0].Exception.Message } else { "Job state: $($job.State)" }
+                        $resultatenPerPc[$naam] = @([PSCustomObject]@{
+                                ComputerName = $naam; CollectorId = $null; Collector = $null; Status = 'Fout'
+                                ItemCount    = 0; DurationMs = [int]([datetime]::UtcNow - $gestartOp[$naam]).TotalMilliseconds
+                                Message      = "Verzamelen op $naam is onverwacht mislukt: $foutmelding"
+                            })
+                        $toestand[$naam] = 'Fout'
+                        Write-SpoorLog -Message "Thread job voor $naam is onverwacht mislukt: $foutmelding" -Level Error -ComputerName $naam -Component $component
+                    }
                 } catch {
-                    # De thread zelf crashte (bv. Import-Module mislukt): dat mag de andere
-                    # pc's niet meesleuren, enkel een eigen foutresultaat voor DEZE pc geven.
+                    # Een fout bij Receive-Job ZELF (bv. de job bestaat niet meer): dat mag de
+                    # andere pc's niet meesleuren, enkel een eigen foutresultaat voor DEZE pc geven.
                     $resultatenPerPc[$naam] = @([PSCustomObject]@{
                             ComputerName = $naam; CollectorId = $null; Collector = $null; Status = 'Fout'
                             ItemCount    = 0; DurationMs = [int]([datetime]::UtcNow - $gestartOp[$naam]).TotalMilliseconds

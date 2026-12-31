@@ -59,6 +59,12 @@ Describe 'Invoke-SpoorParallelCollection' {
                 if ($Gedrag.Gooien) {
                     throw $Gedrag.Gooien
                 }
+                if ($Gedrag.NietStoppendeFout) {
+                    # Zoals Write-SpoorLog -Level Error dat ECHT doet (Write-Error -ErrorAction
+                    # Continue): niet-stoppend voor de thread zelf, maar wel een echte
+                    # ErrorRecord in haar foutstroom, naast het gewone resultaat.
+                    Write-Error -Message $Gedrag.NietStoppendeFout -ErrorAction Continue
+                }
                 $Gedrag.Resultaat
             } -ArgumentList $global:SpoorTestGebeurtenissen, $pcNaam, $gedrag
         }
@@ -109,6 +115,25 @@ Describe 'Invoke-SpoorParallelCollection' {
         }
         $resultaten = @(Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-A', 'PC-B', 'PC-C')
         $resultaten.ComputerName | Should -Be @('PC-A', 'PC-B', 'PC-C')
+    }
+
+    It 'gooit geldige resultaten niet weg als de thread daarnaast ook nog een niet-stoppende fout had (VM-eindtest, deel 12)' {
+        # Zoals Write-SpoorLog -Level Error dat intern zou kunnen doen: een niet-stoppende
+        # Write-Error ERGENS in de thread mag de al verzamelde, geldige resultaten van die pc
+        # niet laten verdwijnen (zie de WHY bij Receive-Job -ErrorAction Continue in
+        # Invoke-SpoorParallelCollection.ps1). Met de oude code (Receive-Job -ErrorAction Stop)
+        # verdween PC-01's geldige resultaat hier volledig, vervangen door een lege "onverwacht
+        # mislukt"-regel.
+        $global:SpoorTestPerPc = @{
+            'PC-01' = @{ DelayMs = 10; NietStoppendeFout = 'een losse, niet-stoppende foutmelding'; Resultaat = (New-NepResultaat 'PC-01') }
+            'PC-02' = @{ DelayMs = 10; Resultaat = (New-NepResultaat 'PC-02') }
+        }
+        $resultaten = @(Invoke-ParallelTest -Config $global:SpoorTestConfig -ComputerName 'PC-01', 'PC-02')
+
+        $resultaten.Count | Should -Be 2
+        ($resultaten | Where-Object ComputerName -EQ 'PC-01').Status | Should -Be 'OK'
+        ($resultaten | Where-Object ComputerName -EQ 'PC-01').CollectorId | Should -Be 'C1'
+        ($resultaten | Where-Object ComputerName -EQ 'PC-02').Status | Should -Be 'OK'
     }
 
     It 'respecteert de ThrottleLimit: niet alle pc''s lopen tegelijk' {

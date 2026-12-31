@@ -38,16 +38,25 @@ function Get-MemberViaAdsi {
     $groep = New-Object -TypeName System.DirectoryServices.DirectoryEntry -ArgumentList "WinNT://$env:COMPUTERNAME/$GroupName,group"
     foreach ($ruwLid in $groep.Invoke('Members')) {
         $lid = New-Object -TypeName System.DirectoryServices.DirectoryEntry -ArgumentList $ruwLid
-        # WinNT://WERKGROEP/PC/jan -> PC\jan; een verweesde SID is gewoon WinNT://S-1-5-21-...
-        $delen = @(($lid.Path -replace '^WinNT://', '') -split '/' | Select-Object -Last 2)
+        # .psbase OVERAL hieronder is ESSENTIEEL, geen stijlkeuze: PowerShell's eigen adapter
+        # voor DirectoryEntry vertaalt een gewone eigenschap (.Path, .Properties, .SchemaClassName,
+        # ...) EERST naar een poging om een DIRECTORY-ATTRIBUUT met exact die naam op te zoeken,
+        # en valt pas daarna terug op de ECHTE .NET-eigenschap. Bij een verweesde SID (bv. een
+        # net verwijderd account) geeft die opzoeking soms geen bruikbaar resultaat terug, en
+        # gooit PowerShell onder Set-StrictMode -Version Latest dan "The property '...' cannot
+        # be found on this object" in plaats van gewoon de .NET-eigenschap te gebruiken (zie BUG
+        # uit de VM-eindtest). .psbase omzeilt die adapter volledig en spreekt altijd de ECHTE
+        # .NET DirectoryEntry aan, ongeacht welke attributen deze specifieke ADSI-entry toevallig
+        # heeft.
+        $delen = @(($lid.psbase.Path -replace '^WinNT://', '') -split '/' | Select-Object -Last 2)
         $sid = $null
-        $ruweSid = $lid.Properties['objectSid'].Value
+        $ruweSid = $lid.psbase.Properties['objectSid'].Value
         if ($null -ne $ruweSid) {
             $sid = (New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $ruweSid, 0).Value
         } elseif ($delen[-1] -like 'S-1-*') {
             $sid = $delen[-1]
         }
-        @{ Name = $delen -join '\'; Sid = $sid; Class = $lid.SchemaClassName; Source = $null }
+        @{ Name = $delen -join '\'; Sid = $sid; Class = $lid.psbase.SchemaClassName; Source = $null }
     }
 }
 
