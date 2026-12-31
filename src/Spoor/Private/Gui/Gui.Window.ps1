@@ -104,6 +104,12 @@
 
     $c.TxtConfigPath.Text = $ConfigPath
 
+    # Zonder dit schreef Write-SpoorGuiLog (en dus elke GUI-actie, component 'Gui') nergens naar
+    # schijf: $script:SpoorLogState.Path was in de hoofdthread nooit gezet, enkel de console kreeg
+    # iets te zien (zie Write-SpoorLog.ps1 - werkt ook zonder, maar dan zonder logbestand).
+    # Dezelfde aanroep als Test-SpoorConnection/Enable-SpoorLogging/enz. al voor zichzelf doen.
+    Initialize-SpoorLog -Path $script:SpoorGui.Config.Logging.Path -Level $script:SpoorGui.Config.Logging.Level -RetentionDays $script:SpoorGui.Config.Logging.RetentionDays
+
     Initialize-SpoorGuiActionInfrastructure
     Initialize-SpoorGuiTopBar
     Initialize-SpoorGuiStatusTab
