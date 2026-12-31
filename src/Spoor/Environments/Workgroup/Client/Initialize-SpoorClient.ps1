@@ -26,6 +26,16 @@
 .PARAMETER SettingsPath
     Pad naar client-settings.psd1. Standaard hetzelfde bestand naast dit script.
 
+.PARAMETER ManagementSubnet
+    Optioneel, bv. '192.168.56.0/24' (voor een demo-beheernetwerk met host-only-kaarten):
+    beperkt de Subject Alternative Name van het WinRM-certificaat en de IPAddresses in
+    client-info.json tot adressen uit DIT subnet. Zonder deze parameter (de standaard)
+    komen ALLE bruikbare IPv4-adressen van deze pc erin, zoals voorheen. Nodig op een pc met
+    meerdere netwerkkaarten (bv. een VM met ook een NAT-kaart) waarvan er maar één echt bij
+    het beheernetwerk hoort: zonder deze beperking zou de registratie ook een adres bevatten
+    dat de beheer-pc nooit kan gebruiken (en dat op een VM bovendien identiek kan zijn aan
+    dat van een andere doel-pc, bv. 10.0.2.15 op elke VM).
+
 .EXAMPLE
     powershell.exe -ExecutionPolicy Bypass -File .\Initialize-SpoorClient.ps1
 
@@ -38,6 +48,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'Het wachtwoord wordt hier cryptografisch veilig willekeurig gegenereerd (New-SpoorClientPassword) en enkel lokaal in het geheugen gebruikt om het account aan te maken; het is geen hardcoded of extern aangeleverd wachtwoord.')]
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ManagementSubnet', Justification = 'Wordt enkel gebruikt BINNEN de -Actie-scriptblocks van Invoke-SpoorClientStep (New-SpoorClientCertificate/Export-SpoorClientRegistration); de analyse van deze regel kijkt niet in zulke geneste scriptblocks.')]
 param(
     [Parameter()]
     [switch]
@@ -51,7 +62,11 @@ param(
     # werkmap). Join-Path krijgt dan een lege Path en gooit een fout. De echte standaard
     # wordt daarom hieronder, in de BODY van het script, bepaald (daar is $PSScriptRoot wel
     # altijd gevuld).
-    $SettingsPath
+    $SettingsPath,
+
+    [Parameter()]
+    [string]
+    $ManagementSubnet
 )
 
 Set-StrictMode -Version Latest
@@ -154,7 +169,7 @@ try {
         }
 
         Invoke-SpoorClientStep -Naam 'WinRM-certificaat aanmaken/hergebruiken' -Actie {
-            $script:WinrmCertificaat = New-SpoorClientCertificate -Confirm:$false
+            $script:WinrmCertificaat = New-SpoorClientCertificate -ManagementSubnet $ManagementSubnet -Confirm:$false
         }
 
         Invoke-SpoorClientStep -Naam 'PowerShell Remoting via HTTPS inschakelen' -Actie {
@@ -174,7 +189,7 @@ try {
         Invoke-SpoorClientStep -Naam 'Registratiegegevens wegschrijven' -Actie {
             Export-SpoorClientRegistration -RegistrationsPath $registratiesPath -ManagementCertificatePath $managementCerPad `
                 -WinRMCertificate $script:WinrmCertificaat -Password $script:SecureWachtwoord -Port $settings.Port `
-                -Prerequisite $script:Prereq -Steps $script:Stappen -Confirm:$false
+                -Prerequisite $script:Prereq -Steps $script:Stappen -ManagementSubnet $ManagementSubnet -Confirm:$false
         }
     }
 } catch {

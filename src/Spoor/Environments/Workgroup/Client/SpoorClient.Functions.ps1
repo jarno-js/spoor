@@ -386,6 +386,70 @@ function Set-SpoorClientTokenPolicy {
     }
 }
 
+function Test-SpoorAddressInSubnet {
+    <#
+    .SYNOPSIS
+        Zegt of een IPv4-adres in een CIDR-subnet valt (bv. '192.168.56.0/24').
+
+    .DESCRIPTION
+        Hulpfunctie voor -ManagementSubnet (zie Get-SpoorClientIPv4Address): op een demo-
+        beheernetwerk (bv. VM's met zowel een NAT- als een host-only-kaart) wil je enkel de
+        adressen van ÉÉN specifiek subnet in de SAN en de registratie, niet alle lokale
+        adressen van deze pc.
+
+    .PARAMETER Address
+        Het te controleren IPv4-adres.
+
+    .PARAMETER Subnet
+        Het subnet in CIDR-notatie, bv. '192.168.56.0/24'.
+
+    .EXAMPLE
+        Test-SpoorAddressInSubnet -Address '192.168.56.21' -Subnet '192.168.56.0/24'
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]
+        $Address,
+
+        [Parameter(Mandatory)]
+        [string]
+        $Subnet
+    )
+
+    if ($Subnet -notmatch '^(?<netwerk>\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/(?<prefix>\d{1,2})$') {
+        throw "Spoor: '$Subnet' is geen geldig subnet in CIDR-notatie (verwacht bv. '192.168.56.0/24')."
+    }
+    $prefix = [int]$Matches['prefix']
+    if ($prefix -gt 32) {
+        throw "Spoor: '$Subnet' heeft een ongeldige prefixlengte (0-32 verwacht)."
+    }
+
+    # [uint32] in plaats van met octetten jongleren: zo is "zit X in hetzelfde /P-subnet als
+    # Y" gewoon één bitmasker en -eq.
+    function ConvertTo-SpoorIPv4UInt32 {
+        param([string]$Adres)
+        [uint32]$waarde = 0
+        foreach ($byte in ([System.Net.IPAddress]::Parse($Adres).GetAddressBytes())) {
+            $waarde = ($waarde * 256) + [uint32]$byte
+        }
+        return $waarde
+    }
+
+    if ($prefix -eq 0) {
+        $masker = [uint32]0
+    } elseif ($prefix -ge 32) {
+        $masker = [uint32]::MaxValue
+    } else {
+        $masker = [uint32]([uint32]::MaxValue -shl (32 - $prefix))
+    }
+
+    $adresWaarde = ConvertTo-SpoorIPv4UInt32 -Adres $Address
+    $netwerkWaarde = (ConvertTo-SpoorIPv4UInt32 -Adres $Matches['netwerk']) -band $masker
+    return (($adresWaarde -band $masker) -eq $netwerkWaarde)
+}
+
 function Get-SpoorClientIPv4Address {
     <#
     .SYNOPSIS
@@ -397,16 +461,35 @@ function Get-SpoorClientIPv4Address {
         169.254.x.x-adres toe als er geen DHCP-server bereikbaar is; zulke adressen zijn
         niet bruikbaar om vanaf de beheer-pc naar deze pc te verbinden.
 
+    .PARAMETER ManagementSubnet
+        Optioneel, bv. '192.168.56.0/24': beperkt het resultaat tot adressen uit DIT subnet
+        (zie Initialize-SpoorClient.ps1 -ManagementSubnet). Nodig op een pc met meerdere
+        netwerkkaarten (bv. een VM met ook een NAT-kaart) waar enkel één kaart echt bij het
+        beheernetwerk hoort: zonder deze beperking zou de SAN en de registratie ook een
+        adres bevatten dat de beheer-pc nooit kan gebruiken (en dat op een VM bovendien
+        identiek kan zijn aan dat van een andere doel-pc, bv. 10.0.2.15 op elke VM).
+
     .EXAMPLE
         Get-SpoorClientIPv4Address
+
+    .EXAMPLE
+        Get-SpoorClientIPv4Address -ManagementSubnet '192.168.56.0/24'
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
-    param()
+    param(
+        [Parameter()]
+        [string]
+        $ManagementSubnet
+    )
 
     $adressen = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notlike '169.254.*' } |
         Select-Object -ExpandProperty IPAddress
+
+    if ($ManagementSubnet) {
+        $adressen = @($adressen | Where-Object { Test-SpoorAddressInSubnet -Address $_ -Subnet $ManagementSubnet })
+    }
 
     return [string[]]@($adressen)
 }
@@ -443,6 +526,10 @@ function New-SpoorClientCertificate {
         volgende Initialize-SpoorClient-run die toevallig tussen de verwijdering en de
         nieuwe aanmaak crasht, zou dan zonder ENKEL bruikbaar certificaat achterblijven).
 
+    .PARAMETER ManagementSubnet
+        Optioneel, bv. '192.168.56.0/24': enkel adressen uit dit subnet komen in de SAN (zie
+        Get-SpoorClientIPv4Address -ManagementSubnet).
+
     .EXAMPLE
         New-SpoorClientCertificate
 
@@ -450,11 +537,15 @@ function New-SpoorClientCertificate {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([System.Security.Cryptography.X509Certificates.X509Certificate2])]
-    param()
+    param(
+        [Parameter()]
+        [string]
+        $ManagementSubnet
+    )
 
     $friendlyName = 'Spoor WinRM'
     $computerNaam = $env:COMPUTERNAME
-    $huidigeAdressen = @(Get-SpoorClientIPv4Address)
+    $huidigeAdressen = @(Get-SpoorClientIPv4Address -ManagementSubnet $ManagementSubnet)
 
     $kandidaten = @(Get-ChildItem -Path 'Cert:\LocalMachine\My' |
             Where-Object {
@@ -682,6 +773,10 @@ function Export-SpoorClientRegistration {
     .PARAMETER Steps
         Een lijst van stapresultaten (objecten met Naam, Status en Melding) voor client-info.json.
 
+    .PARAMETER ManagementSubnet
+        Optioneel, bv. '192.168.56.0/24': enkel adressen uit dit subnet komen in de
+        IPAddresses van client-info.json (zie Get-SpoorClientIPv4Address -ManagementSubnet).
+
     .EXAMPLE
         Export-SpoorClientRegistration -RegistrationsPath 'E:\SpoorClient\Registrations' -ManagementCertificatePath 'E:\SpoorClient\management.cer' -WinRMCertificate $cert -Password $securePassword -Port 5986 -Prerequisite $prereq -Steps $stappen
     #>
@@ -719,7 +814,11 @@ function Export-SpoorClientRegistration {
 
         [Parameter(Mandatory)]
         [array]
-        $Steps
+        $Steps,
+
+        [Parameter()]
+        [string]
+        $ManagementSubnet
     )
 
     $computerNaam = $env:COMPUTERNAME
@@ -797,7 +896,7 @@ function Export-SpoorClientRegistration {
 
     $clientInfo = [PSCustomObject]@{
         ComputerName           = $computerNaam
-        IPAddresses            = @(Get-SpoorClientIPv4Address)
+        IPAddresses            = @(Get-SpoorClientIPv4Address -ManagementSubnet $ManagementSubnet)
         WindowsEdition         = $editie
         WindowsBuild           = $build
         PSVersion              = $psVersie

@@ -192,6 +192,47 @@ Describe 'Set-SpoorClientFirewall' {
     }
 }
 
+Describe 'Test-SpoorAddressInSubnet' {
+    It 'herkent een adres binnen het subnet' {
+        Test-SpoorAddressInSubnet -Address '192.168.56.21' -Subnet '192.168.56.0/24' | Should -Be $true
+    }
+
+    It 'herkent een adres buiten het subnet' {
+        Test-SpoorAddressInSubnet -Address '10.0.2.15' -Subnet '192.168.56.0/24' | Should -Be $false
+    }
+
+    It 'gebruikt de echte prefixlengte (geen vaste /24-aanname)' {
+        Test-SpoorAddressInSubnet -Address '192.168.56.21' -Subnet '192.168.56.0/28' | Should -Be $false
+        Test-SpoorAddressInSubnet -Address '192.168.56.5' -Subnet '192.168.56.0/28' | Should -Be $true
+    }
+
+    It 'weigert een ongeldig subnet met een duidelijke fout' {
+        { Test-SpoorAddressInSubnet -Address '192.168.56.21' -Subnet 'niet-een-subnet' } | Should -Throw -ExpectedMessage '*geldig subnet*'
+    }
+}
+
+Describe 'Get-SpoorClientIPv4Address' {
+    It 'geeft alle adressen terug zonder -ManagementSubnet' {
+        Mock -CommandName Get-NetIPAddress -MockWith {
+            @(
+                [PSCustomObject]@{ IPAddress = '10.0.2.15' }
+                [PSCustomObject]@{ IPAddress = '192.168.56.21' }
+            )
+        }
+        Get-SpoorClientIPv4Address | Should -Be @('10.0.2.15', '192.168.56.21')
+    }
+
+    It 'beperkt het resultaat tot -ManagementSubnet, bv. voor een demo-beheernetwerk' {
+        Mock -CommandName Get-NetIPAddress -MockWith {
+            @(
+                [PSCustomObject]@{ IPAddress = '10.0.2.15' }
+                [PSCustomObject]@{ IPAddress = '192.168.56.21' }
+            )
+        }
+        Get-SpoorClientIPv4Address -ManagementSubnet '192.168.56.0/24' | Should -Be @('192.168.56.21')
+    }
+}
+
 Describe 'New-SpoorClientCertificate' {
     It 'hergebruikt een geldig bestaand certificaat met de juiste Subject en het huidige IP-adres in de SAN' {
         $computerNaam = $env:COMPUTERNAME
@@ -232,6 +273,24 @@ Describe 'New-SpoorClientCertificate' {
         # Initialize-SpoorClient.ps1) is het NIEUWE certificaat, niet het verouderde.
         $resultaat.Thumbprint | Should -Be $nieuwCertificaat.Thumbprint
         $resultaat.Thumbprint | Should -Not -Be $verouderdCertificaat.Thumbprint
+    }
+
+    It 'geeft -ManagementSubnet door, zodat enkel adressen uit dat subnet in de SAN komen' {
+        Mock -CommandName Get-ChildItem -ParameterFilter { $Path -eq 'Cert:\LocalMachine\My' } -MockWith { @() }
+        Mock -CommandName Get-NetIPAddress -MockWith {
+            @(
+                [PSCustomObject]@{ IPAddress = '10.0.2.15' }
+                [PSCustomObject]@{ IPAddress = '192.168.56.21' }
+            )
+        }
+        Mock -CommandName New-SelfSignedCertificate -MockWith { [System.Security.Cryptography.X509Certificates.X509Certificate2]::new() }
+
+        New-SpoorClientCertificate -ManagementSubnet '192.168.56.0/24' -Confirm:$false | Out-Null
+
+        Should -Invoke -CommandName New-SelfSignedCertificate -Times 1 -Exactly -ParameterFilter {
+            ($TextExtension -join '') -like '*IPAddress=192.168.56.21*' -and
+            ($TextExtension -join '') -notlike '*10.0.2.15*'
+        }
     }
 
     It 'hergebruikt een oud certificaat ZONDER de juiste Subject niet' {
@@ -352,6 +411,18 @@ Describe 'Export-SpoorClientRegistration' {
         $versleutelStap.Status | Should -Be 'Fout'
 
         Test-Path -Path (Join-Path -Path $doelMap -ChildPath 'credential.cms') | Should -Be $false
+    }
+
+    It 'geeft -ManagementSubnet door aan Get-SpoorClientIPv4Address, voor de IPAddresses in client-info.json' {
+        Mock -CommandName Get-SpoorClientIPv4Address -MockWith { @('192.168.56.21') } -ParameterFilter { $ManagementSubnet -eq '192.168.56.0/24' }
+
+        $stappen = @([PSCustomObject]@{ Naam = 'Test'; Status = 'OK'; Melding = '' })
+        Export-SpoorClientRegistration -RegistrationsPath $script:RegistratiesPad -ManagementCertificatePath $script:ManagementCerPad `
+            -WinRMCertificate $null -Password $null -Port 5986 -Prerequisite $null -Steps $stappen -ManagementSubnet '192.168.56.0/24' -Confirm:$false
+
+        $doelMap = Join-Path -Path $script:RegistratiesPad -ChildPath $env:COMPUTERNAME
+        $clientInfo = Get-Content -Path (Join-Path -Path $doelMap -ChildPath 'client-info.json') -Raw | ConvertFrom-Json
+        $clientInfo.IPAddresses | Should -Be @('192.168.56.21')
     }
 
     It 'schrijft geen credential.cms als er geen wachtwoord is (bv. account bestond al zonder -ResetPassword)' {
