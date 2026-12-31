@@ -73,6 +73,11 @@
         $item = [PSCustomObject]@{ Name = $Name; Status = $Status; Detail = $Detail; Fix = $Fix }
         $item.PSObject.TypeNames.Insert(0, 'Spoor.PrerequisiteResult')
         $resultaten.Add($item)
+        # Eén regel per controle: zonder dit heeft een lange reeks controles (bv. via de GUI,
+        # Start-SpoorGuiAction) niets te tonen tot de HELE functie klaar is. Write-SpoorLog
+        # schrijft Info altijd ook via Write-Information (zie Write-SpoorLog.ps1), dus dit
+        # verandert niets aan wat deze functie teruggeeft, enkel wat onderweg zichtbaar is.
+        Write-SpoorLog -Message "$Name`: $Status$(if ($Detail) { " - $Detail" })" -Level 'Info' -Component 'Prerequisite'
     }
 
     # 1. PowerShell-versie. De moduleversie zelf vereist al 7.2 (zie Spoor.psd1); deze controle
