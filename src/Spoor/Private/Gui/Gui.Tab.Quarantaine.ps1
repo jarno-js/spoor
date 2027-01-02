@@ -19,6 +19,12 @@
         $rijen = @($Resultaat | ForEach-Object {
                 $weergave = ConvertTo-SpoorGuiStatusDisplay -Status "$($_.Status)"
                 [PSCustomObject]@{
+                    # IsChecked = $false: eigen aanvinkkolom voor Isoleren/Opheffen (zie
+                    # Get-SpoorGuiSelectedContainmentComputerName), los van de pc-vinkjes
+                    # bovenaan (LstComputers, die enkel bepalen voor welke pc's status OPGEHAALD
+                    # wordt). Standaard NIETS aangevinkt: de gebruiker moet hier bewust kiezen
+                    # welke pc('s) Isoleren/Opheffen mag raken.
+                    IsChecked    = $false
                     ComputerName = $_.ComputerName; Status = $_.Status; Color = $weergave.Color
                     IsIsolated   = $_.IsIsolated; IsolatedAtUtc = $_.IsolatedAtUtc; IsolatedBy = $_.IsolatedBy; Message = $_.Message
                 }
@@ -27,6 +33,26 @@
         $c.TxtContainmentEmpty.Visibility = if ($rijen.Count -gt 0) { 'Collapsed' } else { 'Visible' }
         Write-SpoorGuiLog -Message 'Quarantainestatus opgehaald.'
     }
+}
+
+function Get-SpoorGuiSelectedContainmentComputerName {
+    <#
+    .SYNOPSIS
+        Geeft de namen van de pc's terug die AANGEVINKT zijn in de Quarantaine-statustabel
+        (DgContainment), niet de pc-vinkjes bovenaan (LstComputers).
+
+    .DESCRIPTION
+        Isoleren/Opheffen gebruiken NOOIT Get-SpoorGuiSelectedComputerName (de pc-vinkjes
+        bovenaan): die bepalen enkel welke pc's status ophaalt bij "Status ophalen", en stonden
+        daardoor meestal allebei aan - zonder deze eigen kolom raakte Isoleren/Opheffen dan
+        altijd BEIDE pc's, ongeacht wat de gebruiker in de tabel zelf probeerde te kiezen.
+
+        Write-Output -NoEnumerate: zie dezelfde WAAROM-uitleg bij Get-SpoorGuiSelectedComputerName
+        (Gui.ComputerList.ps1) - zonder dit geeft PRECIES ÉÉN aangevinkte pc hier een kale
+        string terug in plaats van een array, en crasht "$computers.Count" onder StrictMode.
+    #>
+    $c = $script:SpoorGui.Controls
+    Write-Output -InputObject @($c.DgContainment.ItemsSource | Where-Object IsChecked | ForEach-Object { $_.ComputerName }) -NoEnumerate
 }
 
 function Initialize-SpoorGuiQuarantaineTab {
@@ -41,8 +67,8 @@ function Initialize-SpoorGuiQuarantaineTab {
 
     $c.BtnIsolate.Add_Click({
             $c = $script:SpoorGui.Controls
-            $computers = Get-SpoorGuiSelectedComputerName
-            if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
+            $computers = Get-SpoorGuiSelectedContainmentComputerName
+            if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan in de tabel hierboven.' -Icon 'Warning'; return }
             if (-not (Test-SpoorGuiRequiredText -Value $c.TxtIsolateReason.Text)) {
                 Show-SpoorGuiMessage -Message 'Geef een reden op voor de isolatie.' -Icon 'Warning'
                 return
@@ -68,8 +94,8 @@ function Initialize-SpoorGuiQuarantaineTab {
         })
 
     $c.BtnLiftContainment.Add_Click({
-            $computers = Get-SpoorGuiSelectedComputerName
-            if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan.' -Icon 'Warning'; return }
+            $computers = Get-SpoorGuiSelectedContainmentComputerName
+            if ($computers.Count -eq 0) { Show-SpoorGuiMessage -Message 'Vink minstens één pc aan in de tabel hierboven.' -Icon 'Warning'; return }
             if (-not (Confirm-SpoorGuiAction -Message 'De isolatie wordt opgeheven: de pc krijgt weer normale netwerktoegang.' -ComputerName $computers)) { return }
             if (-not (Request-SpoorGuiVaultUnlock)) { return }
             Start-SpoorGuiAction -BusyText 'Isolatie wordt opgeheven...' -ArgumentList @($script:SpoorGui.Config.ConfigPath, $computers) -RequiresVault -Action {

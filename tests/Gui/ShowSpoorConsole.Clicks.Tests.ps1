@@ -256,16 +256,64 @@ Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $scri
         $rijen.Count | Should -Be 2
     }
 
-    It 'BtnRefreshContainment/BtnIsolate/BtnLiftContainment roepen de juiste functies aan' {
+    It 'PC-02 uitvinken bovenaan geeft enkel PC-01 door aan Logging/Baseline/Verzamelen (punt c)' {
+        # Bevestigt dat de pc-vinkjes bovenaan (LstComputers) écht een DEELselectie doorgeven aan
+        # deze tabbladen, en niet stilzwijgend toch alle pc's gebruiken.
+        ($script:Controls.LstComputers.ItemsSource | Where-Object Name -EQ 'PC-02').IsChecked = $false
+
+        { Invoke-SpoorTestClick -Naam 'BtnEnableLogging' } | Should -Not -Throw
+        @(($global:SpoorTestAanroepen | Where-Object Functie -EQ 'Enable-SpoorLogging').ComputerName) | Should -Be @('PC-01')
+
+        { Invoke-SpoorTestClick -Naam 'BtnTakeBaseline' } | Should -Not -Throw
+        @(($global:SpoorTestAanroepen | Where-Object Functie -EQ 'New-SpoorBaseline').ComputerName) | Should -Be @('PC-01')
+
+        { Invoke-SpoorTestClick -Naam 'BtnStartCollection' } | Should -Not -Throw
+        @(($global:SpoorTestAanroepen | Where-Object Functie -EQ 'Invoke-SpoorCollection').ComputerName) | Should -Be @('PC-01')
+    }
+
+    It 'BtnRefreshContainment/BtnIsolate/BtnLiftContainment roepen de juiste functies aan, voor de AANGEVINKTE rij(en) in de tabel' {
         { Invoke-SpoorTestClick -Naam 'BtnRefreshContainment' } | Should -Not -Throw
         $global:SpoorTestAanroepen.Functie | Should -Contain 'Get-SpoorContainmentStatus'
+        # Standaard staat niets aangevinkt in de tabel zelf (punt "quarantaine per pc") - enkel
+        # voor DEZE test alle rijen aanvinken, om het bestaande, algemene gedrag te bevestigen.
+        foreach ($rij in @($script:Controls.DgContainment.ItemsSource)) { $rij.IsChecked = $true }
 
         $script:Controls.TxtIsolateReason.Text = 'Test: verdacht gedrag'
         { Invoke-SpoorTestClick -Naam 'BtnIsolate' } | Should -Not -Throw
         $global:SpoorTestAanroepen.Functie | Should -Contain 'Invoke-SpoorContainment'
 
+        # Isoleren vernieuwt de tabel nadien zelf (Update-SpoorGuiContainment): de vinkjes staan
+        # dan weer allemaal uit (standaardgedrag, zie hierboven), dus opnieuw aanvinken.
+        foreach ($rij in @($script:Controls.DgContainment.ItemsSource)) { $rij.IsChecked = $true }
         { Invoke-SpoorTestClick -Naam 'BtnLiftContainment' } | Should -Not -Throw
         $global:SpoorTestAanroepen.Functie | Should -Contain 'Undo-SpoorContainment'
+    }
+
+    It 'BtnIsolate: niets aangevinkt in de tabel geeft een melding en roept Invoke-SpoorContainment NIET aan' {
+        { Invoke-SpoorTestClick -Naam 'BtnRefreshContainment' } | Should -Not -Throw
+        @($script:Controls.DgContainment.ItemsSource).IsChecked | Should -Not -Contain $true -Because 'standaard staat niets aangevinkt in de tabel'
+
+        $script:Controls.TxtIsolateReason.Text = 'Test: verdacht gedrag'
+        { Invoke-SpoorTestClick -Naam 'BtnIsolate' } | Should -Not -Throw
+        $global:SpoorTestAanroepen.Functie | Should -Not -Contain 'Invoke-SpoorContainment'
+        Should -Invoke -ModuleName Spoor -CommandName Show-SpoorGuiMessage -Times 1 -Exactly -ParameterFilter { $Icon -eq 'Warning' }
+    }
+
+    It 'BtnIsolate: enkel PC-01 aangevinkt in de tabel isoleert UITSLUITEND PC-01, ook al staan beide pc-vinkjes bovenaan aan (punt "quarantaine per pc")' {
+        # REGRESSIETEST: Isoleren/Opheffen gebruikten voorheen Get-SpoorGuiSelectedComputerName
+        # (de pc-vinkjes BOVENAAN, LstComputers) in plaats van de tabel zelf - die stonden hier
+        # standaard allebei aan, dus Isoleren raakte altijd BEIDE pc's, ongeacht wat de gebruiker
+        # in de tabel probeerde te kiezen.
+        { Invoke-SpoorTestClick -Naam 'BtnRefreshContainment' } | Should -Not -Throw
+        @($script:Controls.LstComputers.ItemsSource).IsChecked | Should -Not -Contain $false -Because 'de pc-vinkjes bovenaan staan hier allebei aan'
+
+        ($script:Controls.DgContainment.ItemsSource | Where-Object ComputerName -EQ 'PC-01').IsChecked = $true
+
+        $script:Controls.TxtIsolateReason.Text = 'Test: verdacht gedrag'
+        { Invoke-SpoorTestClick -Naam 'BtnIsolate' } | Should -Not -Throw
+        $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'Invoke-SpoorContainment'
+        $aanroep | Should -Not -BeNullOrEmpty
+        @($aanroep.ComputerName) | Should -Be @('PC-01')
     }
 
     It 'BtnCheckEvidence roept Test-SpoorEvidencePackage aan nadat een run gekozen is' {

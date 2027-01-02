@@ -14,9 +14,18 @@ function Get-SpoorGuiSelectedComputerName {
     <#
     .SYNOPSIS
         Geeft de namen van de aangevinkte pc's in LstComputers terug.
+
+    .DESCRIPTION
+        Write-Output -NoEnumerate (geen "return @(...)"): zonder dit geeft PowerShell, bij
+        PRECIES ÉÉN aangevinkte pc, de kale string terug in plaats van een array van 1 element -
+        elke aanroeper die "$computers.Count" leest (vrijwel elke Click-afhandelaar in deze
+        map) zou dan onder StrictMode crashen met "The property 'Count' cannot be found on this
+        object" (een kale [string] heeft geen .Count). Dit treft enkel de PRECIES-1-aangevinkt-
+        situatie: bij 0 of 2+ pc's blijft het gewoon een array, vandaar dat dit nooit opviel
+        zolang enkel met alle/geen pc's aangevinkt getest werd.
     #>
     $c = $script:SpoorGui.Controls
-    return @($c.LstComputers.ItemsSource | Where-Object IsChecked | ForEach-Object { $_.Name })
+    Write-Output -InputObject @($c.LstComputers.ItemsSource | Where-Object IsChecked | ForEach-Object { $_.Name }) -NoEnumerate
 }
 
 function Initialize-SpoorGuiTopBar {
