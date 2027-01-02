@@ -130,6 +130,53 @@ Describe 'New-SpoorWorkgroupSession' {
         $fouten[0].Exception.Message | Should -Match '^Toegang geweigerd op PC-01'
         @($uitvoer | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }).Doel | Should -Be 'ADRES-VAN-PC-02'
     }
+
+    It 'probeert een tweede keer (na een korte pauze) als het openen van de sessie de eerste keer mislukt, en slaagt dan alsnog' {
+        # REGRESSIETEST voor punt 2: bij PARALLEL werken (bv. een baseline nemen voor meerdere
+        # pc's tegelijk) bleek het openen van een sessie soms sporadisch mislukken/uitlopen
+        # terwijl dezelfde pc vlak ervoor en erna gewoon OK gaf. Mock Start-Sleep weg (geen
+        # echte pauze nodig in een test) en laat New-PSSession precies ÉÉN keer mislukken.
+        Mock -ModuleName Spoor -CommandName Start-Sleep
+        $script:poging = 0
+        Mock -ModuleName Spoor -CommandName New-PSSession -MockWith {
+            $script:poging++
+            if ($script:poging -eq 1) {
+                throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('voorbijgaande hik'), 'WinRMOperationTimeout,PSSessionOpenFailed', 'OpenError', $null)
+            }
+            [PSCustomObject]@{ Doel = "$ComputerName" }
+        }
+
+        $resultaat = Invoke-Sessie
+        $resultaat.Doel | Should -Be '192.168.1.21'
+        $script:poging | Should -Be 2 -Because 'de eerste poging mislukte, de tweede moet het alsnog proberen'
+        Should -Invoke -ModuleName Spoor -CommandName Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 2 }
+    }
+
+    It 'geeft de vertaalde fout als OOK de tweede poging mislukt' {
+        Mock -ModuleName Spoor -CommandName Start-Sleep
+        Mock -ModuleName Spoor -CommandName New-PSSession -MockWith {
+            throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('x'), 'AccessDenied,PSSessionOpenFailed', 'OpenError', $null)
+        }
+        $uitvoer = @(Invoke-Sessie 2>&1)
+        $uitvoer[0] | Should -BeOfType ([System.Management.Automation.ErrorRecord])
+        $uitvoer[0].Exception.Message | Should -Match 'Toegang geweigerd'
+        Should -Invoke -ModuleName Spoor -CommandName New-PSSession -Times 2 -Exactly
+    }
+
+    It 'schrijft het .NET-type EN de melding van de onderliggende uitzondering naar het logbestand, op een niveau dat de standaarddrempel (Info) haalt' {
+        # REGRESSIETEST voor punt 2: deze technische details gingen voorheen via -Level Verbose
+        # naar Write-SpoorLog, wat de standaard-bestandsdrempel (Info) niet haalt - ze kwamen dus
+        # NOOIT in het logbestand terecht, enkel de VERTAALDE melding. "De melding staat enkel in
+        # de GUI" uit de bugmelding verwijst naar precies dit verschil.
+        Mock -ModuleName Spoor -CommandName Start-Sleep
+        Mock -ModuleName Spoor -CommandName New-PSSession -MockWith {
+            throw [System.Management.Automation.ErrorRecord]::new([System.TimeoutException]::new('de verbinding verliep'), 'WinRMOperationTimeout,PSSessionOpenFailed', 'OpenError', $null)
+        }
+        @(Invoke-Sessie 2>&1) | Out-Null
+        Should -Invoke -ModuleName Spoor -CommandName Write-SpoorLog -ParameterFilter {
+            $Level -eq 'Warning' -and $Message -match 'System\.TimeoutException' -and $Message -match 'de verbinding verliep'
+        }
+    }
 }
 
 Describe 'ConvertTo-SpoorWorkgroupConnectionError' {

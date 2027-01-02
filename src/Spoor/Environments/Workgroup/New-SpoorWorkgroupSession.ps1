@@ -124,9 +124,31 @@
             try {
                 $sessie = New-PSSession @sessieParameters
             } catch {
-                # De technische details gaan naar het logbestand, de gebruiker krijgt de vertaling
-                Write-SpoorLog -Message "Technische fout bij verbinden met ${naam}: $($_.FullyQualifiedErrorId) - $($_.Exception.Message)" -Level Verbose -ComputerName $naam -Component $component
-                throw (ConvertTo-SpoorWorkgroupConnectionError -ErrorRecord $_ -ComputerName $naam)
+                # Eén nieuwe poging met een korte pauze: bij PARALLEL werken (bv. een baseline
+                # nemen voor meerdere pc's tegelijk, zie Invoke-SpoorParallelCollection) bleek het
+                # openen van een sessie soms sporadisch mislukken/uitlopen terwijl dezelfde pc
+                # vlak ervoor en erna met Test-SpoorConnection gewoon OK gaf - vermoedelijk omdat
+                # meerdere threads tegelijk de module herimporteren (Import-Module -Force, zie
+                # ook de WAAROM-uitleg in Invoke-SpoorParallelCollection.ps1) en zo elkaars
+                # tijdsbudget voor het openen van de sessie opeten. Een ECHTE fout (een verkeerd
+                # wachtwoord, een niet-geregistreerde pc, ...) faalt bij de tweede poging gewoon
+                # opnieuw en wordt dan alsnog normaal vertaald; dit verbergt dus geen echt
+                # probleem, enkel een voorbijgaande hik.
+                #
+                # -Level Warning (niet Verbose zoals voorheen) EN het .NET-TYPE van de
+                # uitzondering erbij (niet enkel FullyQualifiedErrorId/Message): Verbose haalt de
+                # standaard-drempel van het logbestand (Info) niet, dus deze technische details
+                # kwamen voorheen NOOIT in het logbestand terecht, enkel de VERTAALDE melding
+                # (via de buitenste catch hieronder) - vandaar de bugmelding "de melding staat
+                # enkel in de GUI".
+                Write-SpoorLog -Message "Technische fout bij verbinden met ${naam} (poging 1/2): $($_.Exception.GetType().FullName) - $($_.FullyQualifiedErrorId) - $($_.Exception.Message)" -Level Warning -ComputerName $naam -Component $component
+                Start-Sleep -Seconds 2
+                try {
+                    $sessie = New-PSSession @sessieParameters
+                } catch {
+                    Write-SpoorLog -Message "Technische fout bij verbinden met ${naam} (poging 2/2): $($_.Exception.GetType().FullName) - $($_.FullyQualifiedErrorId) - $($_.Exception.Message)" -Level Warning -ComputerName $naam -Component $component
+                    throw (ConvertTo-SpoorWorkgroupConnectionError -ErrorRecord $_ -ComputerName $naam)
+                }
             }
 
             Write-SpoorLog -Message "Sessie met $naam geopend via $($sessieParameters.ComputerName):$($sessieParameters.Port)." -Level Info -ComputerName $naam -Component $component
