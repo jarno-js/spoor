@@ -66,6 +66,14 @@
         (ook bij een fout, een time-out of een annulering: dan is $Resultaat $null en $Fout
         gezet, behalve bij een annulering door de gebruiker zelf, waar ook $Fout leeg blijft).
 
+    .PARAMETER OnItem
+        Optioneel: scriptblock, aangeroepen op de UI-thread met (het item) telkens $Action een
+        Information-record met tag 'Spoor.CollectionProgress' naar de stream schrijft (zie
+        Invoke-SpoorComputerCollection). Voor LIVE voortgang per afgewerkt onderdeel, vóór de
+        actie helemaal klaar is - bv. de voortgangstabel bij Verzamelen, die anders pas bij
+        OnComplete in één keer gevuld werd. Geen vervanging van OnComplete: die blijft de
+        uiteindelijke, volledige afronding bepalen.
+
     .PARAMETER BusyText
         Tekst in de statusbalk terwijl de actie loopt.
 
@@ -92,6 +100,10 @@
         $OnComplete,
 
         [Parameter()]
+        [scriptblock]
+        $OnItem,
+
+        [Parameter()]
         [string]
         $BusyText = 'Bezig...',
 
@@ -110,9 +122,18 @@
     $manifestPad = (Get-Module -Name 'Spoor').Path
     $kluisWachtwoord = $script:SpoorGui.VaultPassword
     $kluisVereist = [bool]$RequiresVault
+    # Kopie (geen live verwijzing): het logpad/niveau/RunId van DEZE GUI-sessie, zodat de job
+    # dadelijk naar HETZELFDE logbestand schrijft in plaats van via Initialize-SpoorLog (bv.
+    # binnenin Test-SpoorConnection, Invoke-SpoorCollection, ...) een EIGEN, nieuw tijdgestempeld
+    # bestand aan te maken - zonder dit maakte elke achtergrondactie een eigen Spoor_<tijd>.log.
+    $guiLogToestand = [PSCustomObject]@{
+        Path  = $script:SpoorLogState.Path
+        Level = $script:SpoorLogState.Level
+        RunId = $script:SpoorLogState.RunId
+    }
 
     $werkScript = {
-        param($ManifestPad, $ActionScript, $ActionArgs, [securestring]$VaultPassword, [bool]$VaultRequired)
+        param($ManifestPad, $ActionScript, $ActionArgs, [securestring]$VaultPassword, [bool]$VaultRequired, $GuiLogToestand)
         Import-Module -Name $ManifestPad -Force -ErrorAction Stop
         if ($VaultRequired -and $null -eq $VaultPassword) {
             # Nooit zelf proberen ontgrendelen zonder wachtwoord: dat zou SecretStore kunnen laten
@@ -123,6 +144,27 @@
             Unlock-SecretStore -Password $VaultPassword -ErrorAction Stop
         }
         $module = Get-Module -Name 'Spoor' | Select-Object -First 1
+        if ($GuiLogToestand -and $GuiLogToestand.Path) {
+            # Zelfde logbestand als de GUI-sessie (zie hierboven), nog VOOR $Action start: een
+            # latere Initialize-SpoorLog-aanroep binnenin $Action (bv. Test-SpoorConnection) zou
+            # dit anders alsnog overschrijven met een nieuw bestand - zie de aanvullende,
+            # hergebruikende helft van deze fix in Initialize-SpoorLog.ps1 zelf.
+            #
+            # via & $module { ... }, NIET rechtstreeks hier: $script:SpoorLogState hoort bij de
+            # SESSIESTATUS VAN DE MODULE, niet bij de script-scope van $werkScript zelf (dat is
+            # gewoon een los scriptblock, geen modulefunctie) - rechtstreeks hier "$script:
+            # SpoorLogState.Path = ..." zou een HELEMAAL ANDERE, lege variabele in $werkScript se
+            # EIGEN scope aanspreken/aanmaken, nooit de echte $script:SpoorLogState die Write-
+            # SpoorLog leest (zelfde mechanisme als de WAAROM-uitleg bij [scriptblock]::Create()
+            # hieronder, nu toegepast op een variabele in plaats van een functieaanroep).
+            & $module {
+                param($GuiLogToestand)
+                $script:SpoorLogState.Path = $GuiLogToestand.Path
+                $script:SpoorLogState.Level = $GuiLogToestand.Level
+                $script:SpoorLogState.RunId = $GuiLogToestand.RunId
+                $script:SpoorLogState.WriteFailureWarned = $false
+            } $GuiLogToestand
+        }
         # [scriptblock]::Create($ActionScript.ToString()): $ActionScript is hier nog altijd het
         # SCRIPTBLOCK-OBJECT van de hoofdthread, met de sessie/runspace-binding van de PLEK waar
         # het getextueel gedefinieerd werd (een Gui.Tab.*.ps1-bestand, dus de HOOFDTHREAD se
@@ -139,7 +181,7 @@
         & $module { param($ActionScript, $ActionArgs) & $ActionScript @ActionArgs } $herbouwdeActie $ActionArgs
     }
 
-    $job = Start-ThreadJob -ScriptBlock $werkScript -ArgumentList $manifestPad, $Action, $ArgumentList, $kluisWachtwoord, $kluisVereist
+    $job = Start-ThreadJob -ScriptBlock $werkScript -ArgumentList $manifestPad, $Action, $ArgumentList, $kluisWachtwoord, $kluisVereist, $guiLogToestand
 
     # Dezelfde PSCustomObject-referentie op $timer.Tag EN $script:SpoorGui.CurrentActionState:
     # Initialize-SpoorGuiActionInfrastructure (de Annuleren-knop) zet GebruikerAnnuleerde via de
@@ -148,6 +190,7 @@
     $toestand = [PSCustomObject]@{
         Job                = $job
         OnComplete         = $OnComplete
+        OnItem             = $OnItem
         GestartOpUtc       = [datetime]::UtcNow
         TimeoutSeconds     = $TimeoutSeconds
         TimeoutBereikt     = $false
@@ -187,10 +230,22 @@
                 foreach ($item in @(Receive-Job -Job $job -ErrorAction Continue *>&1)) {
                     switch ($item) {
                         { $_ -is [System.Management.Automation.InformationRecord] } {
+                            if ($_.Tags -contains 'Spoor.CollectionProgress') {
+                                # Gestructureerd voortgangsobject (zie Invoke-SpoorComputerCollection),
+                                # geen tekstregel: nooit naar het logvenster/-bestand, enkel naar
+                                # -OnItem (bv. de live voortgangstabel bij Verzamelen).
+                                if ($toestand.OnItem) {
+                                    try {
+                                        & $toestand.OnItem $_.MessageData
+                                    } catch {
+                                        Write-SpoorGuiLog -Message "OnItem-afhandelaar is zelf mislukt: $($_.Exception.Message)" -Level 'Warning'
+                                    }
+                                }
+                            }
                             # -EnkelVenster: Write-SpoorLog in de job heeft deze regel (component
                             # van de aanroeper, bv. 'Prerequisite') al eventueel naar het
                             # logbestand geschreven; dit hier toont ze enkel in het logvenster.
-                            if ($toestand.GetoondeSleutels.Add("I|$($_.MessageData)")) {
+                            elseif ($toestand.GetoondeSleutels.Add("I|$($_.MessageData)")) {
                                 Write-SpoorGuiLog -Message "$($_.MessageData)" -EnkelVenster
                             }
                         }

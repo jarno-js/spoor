@@ -173,6 +173,13 @@
                     DurationMs   = $envelop.DurationMs
                     Message      = $envelop.Message
                 })
+            # Live doorgeven, per afgewerkte collector: zonder dit vult de voortgangstabel bij
+            # Verzamelen in de GUI pas bij de ALLERLAATSTE regel van de hele run (zie
+            # Start-SpoorGuiAction/Gui.Tab.Verzamelen.ps1). Een gewone Write-Information (niet
+            # Write-SpoorLog): dit is een GESTRUCTUREERD object, geen tekstregel, en hoort niet
+            # nogmaals als tekst in het logbestand (de tekstregel hieronder dekt dat al). De tag
+            # laat de GUI dit object onderscheiden van een gewone tekstmelding.
+            Write-Information -MessageData $samenvattingen[-1] -Tags 'Spoor.CollectionProgress'
         }
     } catch {
         $status = 'Fout'
@@ -219,7 +226,7 @@
     }
     if ($status -eq 'Fout') {
         # Een aparte regel voor de pc zelf, zodat een onbereikbare pc niet uit het overzicht verdwijnt
-        [PSCustomObject]@{
+        $pcFoutRij = [PSCustomObject]@{
             ComputerName = $ComputerName
             CollectorId  = $null
             Collector    = $null
@@ -228,5 +235,7 @@
             DurationMs   = [int]($geeindigd - $gestart).TotalMilliseconds
             Message      = $melding
         }
+        Write-Information -MessageData $pcFoutRij -Tags 'Spoor.CollectionProgress'
+        $pcFoutRij
     }
 }

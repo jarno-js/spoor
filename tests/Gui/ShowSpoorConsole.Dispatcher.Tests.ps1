@@ -361,6 +361,69 @@ Describe 'Start-SpoorGuiAction met een echte Dispatcher' -Tag 'Gui' -Skip:(-not 
 
         Remove-Variable -Name SpoorTestOnCompleteAangeroepen -Scope Global -ErrorAction SilentlyContinue
     }
+
+    It 'geeft het logpad van de GUI-sessie automatisch mee aan de job, zonder dat de actie dat zelf moet instellen (punt 3)' {
+        # REGRESSIETEST voor punt 3: de job kreeg voorheen een LEGE $script:SpoorLogState (Path =
+        # $null) in haar eigen, verse moduleaanpak - een actie die zelf Write-SpoorLog aanroept
+        # zonder zelf Initialize-SpoorLog/het pad in te stellen, schreef dan NERGENS naar schijf.
+        # Start-SpoorGuiAction moet het logpad van de GUI-sessie nu zelf al meegeven, VOOR de
+        # actie start.
+        $script:Controls = New-SpoorTestGuiWindow
+        $guiLogPad = InModuleScope -ModuleName Spoor { $script:SpoorLogState.Path }
+        $guiLogPad | Should -Not -BeNullOrEmpty
+
+        $global:SpoorTestOnCompleteAangeroepen = $false
+        InModuleScope -ModuleName Spoor {
+            Start-SpoorGuiAction -BusyText 'Testactie...' -Action {
+                Write-SpoorLog -Message 'rechtstreekse-regel-abc' -Level 'Info' -Component 'Test'
+                'klaar'
+            } -OnComplete {
+                param($Resultaat, $Fout)
+                $global:SpoorTestOnCompleteAangeroepen = $true
+            }
+        }
+
+        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { $global:SpoorTestOnCompleteAangeroepen }
+        $pompResultaat.OnverwachteFouten | Should -BeNullOrEmpty
+        $global:SpoorTestOnCompleteAangeroepen | Should -Be $true
+
+        $logBestanden = @(Get-ChildItem -LiteralPath (Split-Path -Path $guiLogPad -Parent) -Filter 'Spoor_*.log')
+        $logBestanden.Count | Should -Be 1 -Because 'de job mag geen eigen, nieuw logbestand aanmaken'
+        $logBestanden[0].FullName | Should -Be $guiLogPad
+        Get-Content -LiteralPath $guiLogPad -Raw | Should -Match 'rechtstreekse-regel-abc'
+
+        Remove-Variable -Name SpoorTestOnCompleteAangeroepen -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'roept -OnItem aan voor getagde voortgangsobjecten, en toont ze niet als platte tekst in het logvenster (punt 4)' {
+        $script:Controls = New-SpoorTestGuiWindow
+
+        $global:SpoorTestOnCompleteAangeroepen = $false
+        $global:SpoorTestOnItemOntvangen = [System.Collections.Generic.List[object]]::new()
+
+        InModuleScope -ModuleName Spoor {
+            Start-SpoorGuiAction -BusyText 'Testactie...' -Action {
+                Write-Information -MessageData ([PSCustomObject]@{ ComputerName = 'PC-01'; Collector = 'System'; Status = 'OK' }) -Tags 'Spoor.CollectionProgress'
+                'klaar'
+            } -OnItem {
+                param($Item)
+                $global:SpoorTestOnItemOntvangen.Add($Item)
+            } -OnComplete {
+                param($Resultaat, $Fout)
+                $global:SpoorTestOnCompleteAangeroepen = $true
+            }
+        }
+
+        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { $global:SpoorTestOnCompleteAangeroepen }
+        $pompResultaat.OnverwachteFouten | Should -BeNullOrEmpty
+        $global:SpoorTestOnCompleteAangeroepen | Should -Be $true
+
+        $global:SpoorTestOnItemOntvangen.Count | Should -Be 1
+        $global:SpoorTestOnItemOntvangen[0].ComputerName | Should -Be 'PC-01'
+        $script:Controls.TxtLog.Text | Should -Not -Match 'ComputerName=PC-01' -Because 'een getagd voortgangsobject hoort niet als platte tekst in het logvenster te verschijnen'
+
+        Remove-Variable -Name SpoorTestOnCompleteAangeroepen, SpoorTestOnItemOntvangen -Scope Global -ErrorAction SilentlyContinue
+    }
 }
 
 Describe 'Show-SpoorConsole initialiseert het logbestand' -Tag 'Gui' -Skip:(-not $script:KanWpf) {

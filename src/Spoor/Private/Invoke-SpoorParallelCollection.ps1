@@ -145,6 +145,34 @@
                 $toestand[$naam] = 'Bezig'
             }
 
+            # Live voortgang, ELKE ronde (ook terwijl de job nog "Running" is): rechtstreeks de
+            # Information-stream van de job lezen (NIET Receive-Job, dat zou ook Output/Error al
+            # opeisen, nog voor de job klaar is en de bestaande afhandeling hieronder die nodig
+            # heeft) en meteen doorgeven, zodat Invoke-SpoorCollection's aanroeper (bv. de GUI)
+            # elke afgewerkte collector PER PC live te zien krijgt, niet pas als die pc volledig
+            # klaar is. Enkel de getagde voortgangsobjecten (zie Invoke-SpoorComputerCollection)
+            # worden doorgegeven; andere Information-records (zouden hier vandaag niet voorkomen)
+            # blijven ongemoeid in de job staan voor de gewone afhandeling verderop.
+            #
+            # try/catch rond het GEHEEL: dit is een ZUIVERE extra (live voortgang), geen
+            # onderdeel van de echte verzameling - een voorbijgaande hik hier (bv. de job
+            # schrijft net op het moment dat deze ronde leest) mag het verzamelen zelf nooit laten
+            # mislukken of vertragen; de eerstvolgende ronde, 300 ms later, probeert gewoon opnieuw.
+            try {
+                foreach ($naam in @($lopend.Keys)) {
+                    $job = $lopend[$naam]
+                    foreach ($record in @($job.Information)) {
+                        if ($record.Tags -contains 'Spoor.CollectionProgress') {
+                            Write-Information -MessageData $record.MessageData -Tags 'Spoor.CollectionProgress'
+                            [void]$job.Information.Remove($record)
+                        }
+                    }
+                }
+            } catch {
+                # Bewust niet verder dan Verbose, zie hierboven: mag het verzamelen niet raken.
+                Write-Verbose -Message "Spoor: live voortgang kon niet doorgegeven worden: $($_.Exception.Message)"
+            }
+
             foreach ($naam in @($lopend.Keys)) {
                 $job = $lopend[$naam]
                 if ($job.State -in @('NotStarted', 'Running')) {
