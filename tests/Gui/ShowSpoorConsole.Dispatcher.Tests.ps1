@@ -156,6 +156,50 @@ Describe 'Start-SpoorGuiAction met een echte Dispatcher' -Tag 'Gui' -Skip:(-not 
         Remove-Variable -Name SpoorTestOnCompleteAangeroepen, SpoorTestOnCompleteResultaat, SpoorTestOnCompleteFout -Scope Global -ErrorAction SilentlyContinue
     }
 
+    It 'vindt basiscommando''s (Split-Path, Test-SpoorPrerequisite) in de achtergrondjob en is klaar binnen 5 s' {
+        # REGRESSIETEST voor punt 1: op een echte laptop gaf "Alles controleren" na ~70 s
+        # "Regel 'NewSinceBaseline' wordt overgeslagen: The term 'Split-Path' is not recognized",
+        # met tientallen seconden tussen Test-SpoorPrerequisite's eigen controles - want
+        # $ActionScript (hier letterlijk geschreven in Gui.Tab.*.ps1) behoudt de sessie/runspace-
+        # binding van de HOOFDTHREAD se moduleaanroep, ook als hij als ARGUMENT meereist naar een
+        # nieuwe Start-ThreadJob; commando's opzoeken via een ANDERE thread z'n runspace is traag
+        # en soms mislukt. Zie de WAAROM-uitleg bij [scriptblock]::Create() in
+        # Gui.BackgroundAction.ps1 voor de fix.
+        $script:Controls = New-SpoorTestGuiWindow
+
+        $global:SpoorTestOnCompleteAangeroepen = $false
+        $global:SpoorTestOnCompleteResultaat = $null
+        $global:SpoorTestOnCompleteFout = $null
+
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        InModuleScope -ModuleName Spoor {
+            Start-SpoorGuiAction -BusyText 'Testactie...' -Action {
+                # Split-Path: een ingebouwd cmdlet (Microsoft.PowerShell.Management), niet van
+                # Spoor zelf - exact het soort commando dat in de bugmelding "not recognized" gaf.
+                $basisPad = Split-Path -Path 'C:\Een\Pad\Bestand.txt' -Parent
+                $prereq = @(Test-SpoorPrerequisite -Local)
+                [PSCustomObject]@{ BasisPad = $basisPad; AantalControles = $prereq.Count }
+            } -OnComplete {
+                param($Resultaat, $Fout)
+                $global:SpoorTestOnCompleteAangeroepen = $true
+                $global:SpoorTestOnCompleteResultaat = $Resultaat
+                $global:SpoorTestOnCompleteFout = $Fout
+            }
+        }
+
+        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { $global:SpoorTestOnCompleteAangeroepen }
+        $sw.Stop()
+
+        $pompResultaat.OnverwachteFouten | Should -BeNullOrEmpty
+        $global:SpoorTestOnCompleteAangeroepen | Should -Be $true
+        $global:SpoorTestOnCompleteFout | Should -BeNullOrEmpty -Because "Split-Path/Test-SpoorPrerequisite moeten in de job gevonden worden$(if ($global:SpoorTestOnCompleteFout) { ": $($global:SpoorTestOnCompleteFout.Exception.Message)" })"
+        $global:SpoorTestOnCompleteResultaat.BasisPad | Should -Be 'C:\Een\Pad'
+        $global:SpoorTestOnCompleteResultaat.AantalControles | Should -BeGreaterThan 0
+        $sw.ElapsedMilliseconds | Should -BeLessThan 5000 -Because 'zonder de scriptblock-herbinding moet elk commando via de hoofdthread se runspace opgelost worden: traag en soms mislukt'
+
+        Remove-Variable -Name SpoorTestOnCompleteAangeroepen, SpoorTestOnCompleteResultaat, SpoorTestOnCompleteFout -Scope Global -ErrorAction SilentlyContinue
+    }
+
     It 'een hangende actie: Annuleren blokkeert de UI-thread niet, en de job wordt opgeruimd' {
         $script:Controls = New-SpoorTestGuiWindow
 
@@ -187,11 +231,20 @@ Describe 'Start-SpoorGuiAction met een echte Dispatcher' -Tag 'Gui' -Skip:(-not 
         }
         $klikDuurMs | Should -BeLessThan 1000 -Because 'Annuleren gebruikt StopJobAsync(), niet Stop-Job/.StopJob() (synchroon)'
 
-        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { $global:SpoorTestOnCompleteAangeroepen }
+        # Sinds punt 4 (zie Gui.BackgroundAction.ps1) bevrijdt Annuleren de knoppen METEEN, zonder
+        # te wachten tot de job echt gestopt is - dus NIET meer wachten op OnComplete (die wordt
+        # na Annuleren bewust niet meer aangeroepen; de afronding gebeurde hierboven al).
+        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { $script:Controls.BtnCheckAll.IsEnabled }
 
         $pompResultaat.OnverwachteFouten | Should -BeNullOrEmpty
-        $global:SpoorTestOnCompleteAangeroepen | Should -Be $true -Because 'Start-Sleep is coöperatief annuleerbaar: StopJobAsync() laat de job wel degelijk stoppen'
-        $global:SpoorTestOnCompleteFout | Should -BeNullOrEmpty -Because 'een annulering door de gebruiker is geen foutmelding'
+        $script:Controls.BtnCheckAll.IsEnabled | Should -Be $true -Because 'Annuleren moet de knoppen vrijgeven zonder op de job te wachten'
+        $global:SpoorTestOnCompleteAangeroepen | Should -Be $false -Because 'de afronding na Annuleren gebeurt al via de knoppen/statusbalk, niet meer via OnComplete'
+
+        # De job zelf ruimt zich nog WEL op de achtergrond op: Start-Sleep is coöperatief
+        # annuleerbaar, dus StopJobAsync() laat hem uiteindelijk wel degelijk stoppen, waarna de
+        # eerstvolgende tik Remove-Job -Force aanroept (zie Gui.BackgroundAction.ps1).
+        $opruimResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { @(InModuleScope -ModuleName Spoor { Get-Job -ErrorAction SilentlyContinue }).Count -eq 0 }
+        $opruimResultaat.OnverwachteFouten | Should -BeNullOrEmpty
 
         $resterendeJobs = InModuleScope -ModuleName Spoor { @(Get-Job -ErrorAction SilentlyContinue) }
         $resterendeJobs | Should -BeNullOrEmpty -Because 'de afgebroken job moet opgeruimd zijn (Remove-Job)'
@@ -224,6 +277,89 @@ Describe 'Start-SpoorGuiAction met een echte Dispatcher' -Tag 'Gui' -Skip:(-not 
         $global:SpoorTestOnCompleteFout.Exception | Should -BeOfType ([System.TimeoutException])
 
         Remove-Variable -Name SpoorTestOnCompleteAangeroepen, SpoorTestOnCompleteFout -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'Annuleren maakt de knoppen meteen weer vrij en toont "Afgebroken", ook al loopt de job nog' {
+        # REGRESSIETEST voor punt 4: vroeger bleef de status 'bezig' (knoppen uitgeschakeld)
+        # staan tot de job ECHT gestopt was - maar StopJobAsync is niet-blokkerend en de
+        # onderliggende aanroep is niet noodzakelijk coöperatief annuleerbaar, dus dat kon lang
+        # duren. Annuleren moet de gebruiker meteen vrijgeven; de job ruimt zichzelf pas nadien
+        # (op de achtergrond) op.
+        $script:Controls = New-SpoorTestGuiWindow
+
+        $global:SpoorTestOnCompleteAangeroepen = $false
+
+        InModuleScope -ModuleName Spoor {
+            Start-SpoorGuiAction -BusyText 'Hangende actie...' -Action {
+                Start-Sleep -Seconds 600
+                'nooit-bereikt'
+            } -OnComplete {
+                param($Resultaat, $Fout)
+                $global:SpoorTestOnCompleteAangeroepen = $true
+            }
+        }
+
+        Start-Sleep -Milliseconds 300
+        $script:Controls.BtnCheckAll.IsEnabled | Should -Be $false -Because 'de actie loopt nog'
+
+        InModuleScope -ModuleName Spoor {
+            $script:SpoorGui.Controls.BtnCancelAction.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+        }
+
+        # Enkel wachten tot de knoppen vrij zijn - NIET tot de job echt gestopt is: het bewijs
+        # voor deze fix is net dat de gebruiker daar niet op hoeft te wachten.
+        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 5 -ConditieGereed { $script:Controls.BtnCheckAll.IsEnabled }
+
+        $pompResultaat.OnverwachteFouten | Should -BeNullOrEmpty
+        $script:Controls.BtnCheckAll.IsEnabled | Should -Be $true -Because 'Annuleren moet de knoppen meteen vrijgeven, niet pas als de job echt gestopt is'
+        $script:Controls.TxtStatusBar.Text | Should -Be 'Gereed.'
+        $script:Controls.TxtLog.Text | Should -Match 'Afgebroken'
+        $global:SpoorTestOnCompleteAangeroepen | Should -Be $false -Because 'de afronding na Annuleren gebeurt al hierboven; OnComplete hoort dan niet nogmaals aangeroepen te worden'
+
+        Remove-Variable -Name SpoorTestOnCompleteAangeroepen -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'een regel die de job zelf al naar het logbestand schreef, komt niet nogmaals (component Gui) in het bestand terecht' {
+        # REGRESSIETEST voor punt 3: Write-SpoorGuiLog schreef ELKE regel die de Tick-handler van
+        # de job kreeg ALTIJD ZELF ook naar het logbestand (component 'Gui'), zelfs als de job
+        # (bv. Test-SpoorConnection, dat zelf ook Initialize-SpoorLog aanroept) die regel al zelf
+        # weggeschreven had. Elke job krijgt zijn EIGEN kopie van $script:SpoorLogState (zie de
+        # WAAROM-uitleg in Write-SpoorLog.ps1), dus om de twee ECHT naar HETZELFDE bestand te
+        # laten schrijven (net als wanneer dat toevallig samenvalt in de praktijk), zet de actie
+        # hier $script:SpoorLogState.Path rechtstreeks op het pad dat de GUI zelf al gebruikt
+        # (zie New-SpoorTestGuiWindow/Initialize-SpoorGuiWindow in BeforeAll hierboven).
+        $script:Controls = New-SpoorTestGuiWindow
+        $logPad = InModuleScope -ModuleName Spoor { $script:SpoorLogState.Path }
+        $logPad | Should -Not -BeNullOrEmpty -Because 'Initialize-SpoorGuiWindow moet het logbestand al ingesteld hebben'
+
+        $global:SpoorTestOnCompleteAangeroepen = $false
+
+        InModuleScope -ModuleName Spoor -Parameters @{ LogPad = $logPad } {
+            param($LogPad)
+            Start-SpoorGuiAction -BusyText 'Testactie...' -ArgumentList @($LogPad) -Action {
+                param($LogPad)
+                $script:SpoorLogState.Path = $LogPad
+                $script:SpoorLogState.Level = 'Info'
+                Write-SpoorLog -Message 'uniekeregel-xyz-123' -Level 'Info' -Component 'Test'
+                'klaar'
+            } -OnComplete {
+                param($Resultaat, $Fout)
+                $global:SpoorTestOnCompleteAangeroepen = $true
+            }
+        }
+
+        $pompResultaat = Invoke-SpoorTestDispatcherPump -TimeoutSeconds 10 -ConditieGereed { $global:SpoorTestOnCompleteAangeroepen }
+
+        $pompResultaat.OnverwachteFouten | Should -BeNullOrEmpty
+        $global:SpoorTestOnCompleteAangeroepen | Should -Be $true
+
+        Test-Path -LiteralPath $logPad | Should -Be $true
+        $alleRegelsMetTekst = @(Get-Content -LiteralPath $logPad | Where-Object { $_ -match 'uniekeregel-xyz-123' })
+        $alleRegelsMetTekst.Count | Should -Be 1 -Because 'de job schreef deze regel al zelf (component Test); de GUI-relay mag ze niet nogmaals (component Gui) wegschrijven'
+
+        $script:Controls.TxtLog.Text | Should -Match 'uniekeregel-xyz-123'
+
+        Remove-Variable -Name SpoorTestOnCompleteAangeroepen -Scope Global -ErrorAction SilentlyContinue
     }
 }
 

@@ -123,7 +123,20 @@
             Unlock-SecretStore -Password $VaultPassword -ErrorAction Stop
         }
         $module = Get-Module -Name 'Spoor' | Select-Object -First 1
-        & $module { param($ActionScript, $ActionArgs) & $ActionScript @ActionArgs } $ActionScript $ActionArgs
+        # [scriptblock]::Create($ActionScript.ToString()): $ActionScript is hier nog altijd het
+        # SCRIPTBLOCK-OBJECT van de hoofdthread, met de sessie/runspace-binding van de PLEK waar
+        # het getextueel gedefinieerd werd (een Gui.Tab.*.ps1-bestand, dus de HOOFDTHREAD se
+        # Spoor-moduleaanroep). Start-ThreadJob -ScriptBlock herbindt $werkScript ZELF wel aan
+        # deze nieuwe job (dat is hoe Start-Job/Start-ThreadJob werkt voor hun EIGEN -ScriptBlock-
+        # parameter), maar $ActionScript reist hier enkel als ARGUMENT mee en behoudt daardoor
+        # zijn ORIGINELE binding - rechtstreeks aanroepen (& $ActionScript) zou commando's dan
+        # via de HOOFDTHREAD se runspace moeten opzoeken, vanuit een ANDERE thread: traag (de
+        # tientallen seconden tussen Test-SpoorPrerequisite's controles) en soms ronduit mislukt
+        # ("Split-Path is not recognized", bij een diep geneste aanroep tijdens regelevaluatie).
+        # [scriptblock]::Create() herbouwt het scriptblock (enkel de TEKST reist mee) met de
+        # binding van WIE het aanroept - hier dus deze job, NA Import-Module -Force hierboven.
+        $herbouwdeActie = [scriptblock]::Create($ActionScript.ToString())
+        & $module { param($ActionScript, $ActionArgs) & $ActionScript @ActionArgs } $herbouwdeActie $ActionArgs
     }
 
     $job = Start-ThreadJob -ScriptBlock $werkScript -ArgumentList $manifestPad, $Action, $ArgumentList, $kluisWachtwoord, $kluisVereist
@@ -139,8 +152,14 @@
         TimeoutSeconds     = $TimeoutSeconds
         TimeoutBereikt     = $false
         GebruikerAnnuleerde = $false
+        AfgebrokenGetoond  = $false
         ResultaatItems     = [System.Collections.Generic.List[object]]::new()
         LaatsteFoutRecord  = $null
+        # Vangnet tegen dubbele weergave: zelfs al dropt Receive-Job zonder -Keep normaal enkel
+        # NIEUWE regels, dit onthoudt expliciet welke (type + tekst) al getoond is, zodat een
+        # record die (om welke reden dan ook) toch twee keer binnenkomt hier nooit een tweede
+        # keer in het logvenster verschijnt.
+        GetoondeSleutels   = [System.Collections.Generic.HashSet[string]]::new()
     }
     $script:SpoorGui.CurrentAction = $job
     $script:SpoorGui.CurrentActionState = $toestand
@@ -168,17 +187,32 @@
                 foreach ($item in @(Receive-Job -Job $job -ErrorAction Continue *>&1)) {
                     switch ($item) {
                         { $_ -is [System.Management.Automation.InformationRecord] } {
-                            Write-SpoorGuiLog -Message "$($_.MessageData)"
+                            # -EnkelVenster: Write-SpoorLog in de job heeft deze regel (component
+                            # van de aanroeper, bv. 'Prerequisite') al eventueel naar het
+                            # logbestand geschreven; dit hier toont ze enkel in het logvenster.
+                            if ($toestand.GetoondeSleutels.Add("I|$($_.MessageData)")) {
+                                Write-SpoorGuiLog -Message "$($_.MessageData)" -EnkelVenster
+                            }
                         }
                         { $_ -is [System.Management.Automation.WarningRecord] } {
-                            Write-SpoorGuiLog -Message "$($_.Message)" -Level 'Warning'
+                            if ($toestand.GetoondeSleutels.Add("W|$($_.Message)")) {
+                                Write-SpoorGuiLog -Message "$($_.Message)" -Level 'Warning' -EnkelVenster
+                            }
                         }
                         { $_ -is [System.Management.Automation.VerboseRecord] } {
-                            Write-SpoorGuiLog -Message "$($_.Message)" -Level 'Verbose'
+                            if ($toestand.GetoondeSleutels.Add("V|$($_.Message)")) {
+                                Write-SpoorGuiLog -Message "$($_.Message)" -Level 'Verbose' -EnkelVenster
+                            }
                         }
                         { $_ -is [System.Management.Automation.ErrorRecord] } {
                             $toestand.LaatsteFoutRecord = $_
-                            Write-SpoorGuiLog -Message "Fout: $($_.Exception.Message)" -Level 'Warning'
+                            # GEEN -EnkelVenster: een ErrorRecord komt hier vaak van een
+                            # onverwachte/niet via Write-SpoorLog gemelde uitzondering (bv. een
+                            # mislukte Import-Module), die dus nog NERGENS naar het logbestand
+                            # geschreven is - dit is dan de enige kans om ze daar ook vast te leggen.
+                            if ($toestand.GetoondeSleutels.Add("E|$($_.Exception.Message)")) {
+                                Write-SpoorGuiLog -Message "Fout: $($_.Exception.Message)" -Level 'Warning'
+                            }
                         }
                         default {
                             $toestand.ResultaatItems.Add($_)
@@ -199,17 +233,39 @@
                     }
                 }
 
+                # Annuleren bevrijdt de GEBRUIKER meteen (status 'Afgebroken', knoppen weer vrij),
+                # ÓÓK als de job zelf nog niet echt gestopt is: StopJobAsync is niet-blokkerend,
+                # maar de onderliggende aanroep is niet noodzakelijk coöperatief annuleerbaar en
+                # kan dus nog lang (of oneindig) doorlopen. De job blijft op de achtergrond draaien
+                # en wordt pas opgeruimd (Remove-Job -Force) zodra hij echt stopt (zie hieronder) -
+                # de gebruiker hoeft daar niet op te wachten en OnComplete wordt dan NIET meer
+                # aangeroepen (die afronding is hier al gebeurd).
+                if ($toestand.GebruikerAnnuleerde -and -not $toestand.AfgebrokenGetoond) {
+                    $toestand.AfgebrokenGetoond = $true
+                    Write-SpoorGuiLog -Message 'Afgebroken.' -Level 'Warning'
+                    $script:SpoorGui.CurrentAction = $null
+                    $script:SpoorGui.CurrentActionState = $null
+                    Set-SpoorGuiBusy -Busy $false
+                }
+
                 if ($job.State -in @('Running', 'NotStarted')) {
                     return
                 }
 
                 $Afzender.Stop()
 
+                if ($toestand.AfgebrokenGetoond) {
+                    # De gebruiker is hierboven al bevrijd; enkel nog de job zelf opruimen.
+                    Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+                    return
+                }
+
+                # GebruikerAnnuleerde is hier nooit meer $true zonder AfgebrokenGetoond (zie
+                # hierboven: beide worden op dezelfde tik gezet, met een 'return' meteen erna) -
+                # dus geen aparte afhandeling daarvoor nodig in deze verder-afronding.
                 $resultaat = $null
                 $fout = $null
-                if ($toestand.GebruikerAnnuleerde) {
-                    Write-SpoorGuiLog -Message 'Actie geannuleerd.'
-                } elseif ($toestand.TimeoutBereikt) {
+                if ($toestand.TimeoutBereikt) {
                     $fout = [System.Management.Automation.ErrorRecord]::new(
                         [System.TimeoutException]::new("De actie duurde langer dan $($toestand.TimeoutSeconds) s en is afgebroken."),
                         'SpoorGuiActionTimeout', [System.Management.Automation.ErrorCategory]::OperationTimeout, $job)
