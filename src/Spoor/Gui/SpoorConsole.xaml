@@ -371,11 +371,20 @@
                                      Isoleren/Opheffen altijd BEIDE pc's raakte ongeacht wat de gebruiker in
                                      deze tabel probeerde te kiezen. Een CheckBox in een TemplateColumn blijft
                                      interactief ondanks DataGrid.IsReadOnly (dat geldt enkel voor ingebouwde
-                                     bewerkbare kolommen zoals DataGridTextColumn). -->
+                                     bewerkbare kolommen zoals DataGridTextColumn).
+
+                                     UpdateSourceTrigger=PropertyChanged is HIER NIET optioneel: zonder dit bleef
+                                     een klik op het vinkje enkel VISUEEL aangevinkt, maar schreef nooit terug
+                                     naar het item (IsChecked bleef $false) - geverifieerd met een echt
+                                     gerenderd venster (geen simpele object-toewijzing, die gaat langs de
+                                     binding heen). Standaard (geen UpdateSourceTrigger) bleek in een
+                                     DataGridTemplateColumn niet PropertyChanged te zijn zoals bij een los
+                                     geplaatste CheckBox (vergelijk met SjabloonAanvinkbareNaam hierboven, een
+                                     ListBox-DataTemplate, waar dat wel werkt). -->
                                 <DataGridTemplateColumn Header="Kiezen" Width="70">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" HorizontalAlignment="Center" />
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>

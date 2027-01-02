@@ -57,6 +57,23 @@ Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $scri
             $script:Controls[$Naam].RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
         }
 
+        function Find-SpoorTestDescendant {
+            <#
+            .SYNOPSIS
+                Zoekt recursief een afstammeling van het opgegeven type in de VISUELE boom (niet
+                de logische boom: een DataGridTemplateColumn se CellTemplate-inhoud, zoals een
+                CheckBox, zit enkel in de visuele boom).
+            #>
+            param($Parent, [type]$Type)
+            if ($null -eq $Parent) { return }
+            $aantal = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Parent)
+            for ($i = 0; $i -lt $aantal; $i++) {
+                $kind = [System.Windows.Media.VisualTreeHelper]::GetChild($Parent, $i)
+                if ($kind -is $Type) { $kind }
+                Find-SpoorTestDescendant -Parent $kind -Type $Type
+            }
+        }
+
         $script:OutputPath = Join-Path -Path $TestDrive -ChildPath 'Output'
         New-Item -ItemType Directory -Path (Join-Path -Path $script:OutputPath -ChildPath 'Baselines') -Force | Out-Null
         @{ ComputerName = 'PC-01'; CreatedAtUtc = '2026-01-01T00:00:00Z'; RunId = 'r1'; ManifestSha256 = 'aaa' } |
@@ -313,6 +330,41 @@ Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $scri
         { Invoke-SpoorTestClick -Naam 'BtnIsolate' } | Should -Not -Throw
         $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'Invoke-SpoorContainment'
         $aanroep | Should -Not -BeNullOrEmpty
+        @($aanroep.ComputerName) | Should -Be @('PC-01')
+    }
+
+    It 'een ECHTE klik op het "Kiezen"-vinkje in DgContainment (via de gerenderde CheckBox, niet rechtstreeks op het object) werkt door tot Isoleren' {
+        # REGRESSIETEST: PC-01 stond in de ECHTE GUI zichtbaar aangevinkt, maar Isoleren zei toch
+        # "Vink minstens één pc aan" - de vorige tests zetten IsChecked rechtstreeks op het
+        # PSCustomObject (gaat LANGS de WPF-binding heen) en konden dit daarom niet opmerken. De
+        # binding (CheckBox.IsChecked, TwoWay) in een DataGridTemplateColumn schreef zonder
+        # UpdateSourceTrigger=PropertyChanged niet terug naar de bron: het vinkje stond enkel
+        # VISUEEL aan, het onderliggende item bleef IsChecked = $false. Deze test zoekt de
+        # ECHTE, door WPF gegenereerde CheckBox op in de visuele boom (Measure/Arrange/
+        # UpdateLayout forceert het renderen, zonder het venster ooit te tonen) en "klikt" daar
+        # rechtstreeks op, exact zoals een gebruiker dat zou doen.
+        { Invoke-SpoorTestClick -Naam 'BtnRefreshContainment' } | Should -Not -Throw
+
+        $script:Controls.DgContainment.Measure([System.Windows.Size]::new(800, 600))
+        $script:Controls.DgContainment.Arrange([System.Windows.Rect]::new(0, 0, 800, 600))
+        $script:Controls.DgContainment.UpdateLayout()
+
+        $rijPc01 = $script:Controls.DgContainment.ItemsSource | Where-Object ComputerName -EQ 'PC-01'
+        $container = $script:Controls.DgContainment.ItemContainerGenerator.ContainerFromItem($rijPc01)
+        $container | Should -Not -BeNullOrEmpty -Because 'de rij moet echt gerenderd zijn (DataGridRow-container)'
+
+        $checkBoxen = @(Find-SpoorTestDescendant -Parent $container -Type ([System.Windows.Controls.CheckBox]))
+        $checkBoxen.Count | Should -BeGreaterThan 0 -Because 'de "Kiezen"-kolom moet een echte CheckBox gerenderd hebben'
+        $checkBoxen[0].IsChecked = $true
+
+        $rijPc01.IsChecked | Should -Be $true -Because 'de binding moet terugschrijven naar het item, niet enkel visueel aanvinken'
+        $selectie = InModuleScope -ModuleName Spoor { Get-SpoorGuiSelectedContainmentComputerName }
+        $selectie | Should -Be 'PC-01'
+
+        $script:Controls.TxtIsolateReason.Text = 'Test: verdacht gedrag'
+        { Invoke-SpoorTestClick -Naam 'BtnIsolate' } | Should -Not -Throw
+        $aanroep = $global:SpoorTestAanroepen | Where-Object Functie -EQ 'Invoke-SpoorContainment'
+        $aanroep | Should -Not -BeNullOrEmpty -Because 'anders zou dit, net als de bugmelding, "Vink minstens één pc aan" tonen'
         @($aanroep.ComputerName) | Should -Be @('PC-01')
     }
 
