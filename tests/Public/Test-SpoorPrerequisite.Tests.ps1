@@ -226,3 +226,52 @@ Describe 'Test-SpoorPrerequisite' {
         $tekst | Should -Not -Match 'nep-sleutel-nooit-getoond'
     }
 }
+
+Describe 'Test-SpoorPrerequisite onder StrictMode, met de ECHTE Write-SpoorLog' {
+    <#
+        REGRESSIETEST voor punt 2: Describe 'Test-SpoorPrerequisite' hierboven mockt Write-
+        SpoorLog in ELKE test weg (zie de globale BeforeEach), waardoor de echte functiebody van
+        Write-SpoorLog (en dus het $Level-parameter waarover de bugmelding ging) daar NOOIT
+        effectief uitgevoerd wordt. Deze Describe mockt Write-SpoorLog NIET, zodat Add-
+        Resultaat's voortgangsregel (zie Test-SpoorPrerequisite.ps1) de ECHTE Write-SpoorLog voor
+        elke controle aanroept, onder een expliciete Set-StrictMode -Version Latest.
+    #>
+    BeforeEach {
+        Set-StrictMode -Version Latest
+        Mock -ModuleName Spoor -CommandName Test-SpoorConfig -MockWith { [PSCustomObject]@{ IsValid = $true; Errors = @() } }
+        Mock -ModuleName Spoor -CommandName Get-Module -MockWith { [PSCustomObject]@{ Version = [version]'99.0.0' } } -ParameterFilter { $ListAvailable }
+        Mock -ModuleName Spoor -CommandName Get-Command -MockWith { [PSCustomObject]@{ Name = 'Get-SecretVault' } } -ParameterFilter { $Name -eq 'Get-SecretVault' }
+        Mock -ModuleName Spoor -CommandName Get-SecretVault -MockWith { [PSCustomObject]@{ Name = 'Spoor'; ModuleName = 'Microsoft.PowerShell.SecretStore' } }
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
+            { [CmdletBinding(SupportsShouldProcess)] param() [PSCustomObject]@{ NotAfter = (Get-Date).AddYears(1) } }
+        } -ParameterFilter { $Operation -eq 'GetManagementCertificate' }
+        Mock -ModuleName Spoor -CommandName Get-SpoorEnvironmentCommand -MockWith {
+            { param($Config) 'Spoor' }
+        } -ParameterFilter { $Operation -eq 'GetVaultName' }
+        Mock -ModuleName Spoor -CommandName Get-SpoorVirusTotalApiKey -MockWith { 'nep-sleutel-nooit-getoond' }
+        Mock -ModuleName Spoor -CommandName Test-SpoorAdministrator -MockWith { $true }
+        Mock -ModuleName Spoor -CommandName Get-SpoorCollector -MockWith { @() }
+    }
+
+    It 'geeft geen enkele StrictMode-fout als alles OK is (incl. de Secretkluis-controle)' {
+        { $script:resultaten = Test-SpoorPrerequisite -Config (New-SpoorTestPrereqConfig) } | Should -Not -Throw
+        ($script:resultaten | Where-Object Status -ne 'OK') | Should -BeNullOrEmpty
+        ($script:resultaten | Where-Object Name -like 'Secretkluis*').Status | Should -Be 'OK' -Because 'de bugmelding noemde specifiek deze regel als ontbrekend'
+    }
+
+    It 'geeft geen StrictMode-fout bij een Waarschuwing-controle (verouderde module)' {
+        Mock -ModuleName Spoor -CommandName Get-Module -MockWith { [PSCustomObject]@{ Version = [version]'0.0.1' } } -ParameterFilter { $ListAvailable -and "$Name" -eq 'Microsoft.PowerShell.ThreadJob' }
+        { Test-SpoorPrerequisite -Config (New-SpoorTestPrereqConfig) } | Should -Not -Throw
+    }
+
+    It 'geeft geen StrictMode-fout bij een Fout-controle (ontbrekende module/kluis)' {
+        Mock -ModuleName Spoor -CommandName Get-Module -ParameterFilter { $ListAvailable -and "$Name" -eq 'Microsoft.PowerShell.SecretStore' }
+        Mock -ModuleName Spoor -CommandName Get-SecretVault -MockWith { $null }
+        { $script:resultaten = Test-SpoorPrerequisite -Config (New-SpoorTestPrereqConfig) } | Should -Not -Throw
+        ($script:resultaten | Where-Object Name -like 'Secretkluis*').Status | Should -Be 'Fout'
+    }
+
+    It 'geeft geen StrictMode-fout bij -Local (andere controles overgeslagen)' {
+        { Test-SpoorPrerequisite -Config (New-SpoorTestPrereqConfig) -Local } | Should -Not -Throw
+    }
+}

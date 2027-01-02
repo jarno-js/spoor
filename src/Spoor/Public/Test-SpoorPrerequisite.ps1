@@ -77,7 +77,22 @@
         # Start-SpoorGuiAction) niets te tonen tot de HELE functie klaar is. Write-SpoorLog
         # schrijft Info altijd ook via Write-Information (zie Write-SpoorLog.ps1), dus dit
         # verandert niets aan wat deze functie teruggeeft, enkel wat onderweg zichtbaar is.
-        Write-SpoorLog -Message "$Name`: $Status$(if ($Detail) { " - $Detail" })" -Level 'Info' -Component 'Prerequisite'
+        #
+        # Eenvoudige, stapsgewijze opbouw (geen geneste "$(if (...) {...})" in de string zelf)
+        # EN een try/catch rond de aanroep: deze regel is een ZUIVERE voortgangsmelding en mag
+        # de ECHTE controle (hierboven al in $resultaten gezet) nooit laten mislukken, wat de
+        # oorzaak van een eventuele fout hier ook is.
+        try {
+            $voortgangsBericht = "$Name" + ': ' + "$Status"
+            if ($Detail) {
+                $voortgangsBericht = $voortgangsBericht + ' - ' + "$Detail"
+            }
+            Write-SpoorLog -Message $voortgangsBericht -Level 'Info' -Component 'Prerequisite'
+        } catch {
+            # Bewust niet verder dan Verbose: een mislukte voortgangsregel mag de controle zelf
+            # niet raken (zie hierboven), maar mag ook niet helemaal spoorloos verdwijnen.
+            Write-Verbose -Message "Spoor: voortgangsregel voor '$Name' kon niet gelogd worden: $($_.Exception.Message)"
+        }
     }
 
     # 1. PowerShell-versie. De moduleversie zelf vereist al 7.2 (zie Spoor.psd1); deze controle
