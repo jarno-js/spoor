@@ -290,4 +290,46 @@ Describe 'Show-SpoorConsole - knoppen klikken echt' -Tag 'Gui' -Skip:(-not $scri
         { Invoke-SpoorTestClick -Naam 'BtnClearVirusTotalKey' } | Should -Not -Throw
         [System.Environment]::GetEnvironmentVariable($omgevingsvariabele, [System.EnvironmentVariableTarget]::Process) | Should -BeNullOrEmpty
     }
+
+    It 'het KIEZEN van het tabblad Quarantaine vernieuwt de status, maar een selectie BINNENIN dat tabblad (bv. DgContainment) niet nogmaals' {
+        # REGRESSIETEST voor punt 1: TabItem.GotFocus (de oude aanpak, zie Initialize-
+        # SpoorGuiQuarantaineTab in eerdere versies) borrelde ook op bij een gebeurtenis van een
+        # KIND-element, niet enkel bij het kiezen van het tabblad zelf - elke klik in het Reden-
+        # veld startte zo een nieuwe Get-SpoorContainmentStatus-aanroep. TabControl.
+        # SelectionChanged (de nieuwe aanpak, zie Initialize-SpoorGuiTabSwitching) bubbelt
+        # evenzeer op: een DataGrid/ListBox/ComboBox ergens binnenin een tabblad roept ook zelf
+        # een SelectionChanged op. Hier nagebootst met DgContainment, dat al gevuld is na het
+        # kiezen van het tabblad (via de mock van Get-SpoorContainmentStatus hierboven).
+        InModuleScope -ModuleName Spoor { $script:SpoorGui.Controls.TabHoofd.SelectedItem = $script:SpoorGui.Controls.TabQuarantaine }
+        $aantalNaTabwissel = @($global:SpoorTestAanroepen | Where-Object Functie -EQ 'Get-SpoorContainmentStatus').Count
+        $aantalNaTabwissel | Should -Be 1 -Because 'het kiezen van het tabblad zelf moet de status wel vernieuwen'
+        @($script:Controls.DgContainment.ItemsSource).Count | Should -BeGreaterThan 0 -Because 'anders kan deze test SelectedIndex niet zinvol zetten'
+
+        $script:Controls.DgContainment.SelectedIndex = 0
+        @($global:SpoorTestAanroepen | Where-Object Functie -EQ 'Get-SpoorContainmentStatus').Count | Should -Be $aantalNaTabwissel -Because 'een selectie BINNENIN het tabblad mag de status niet opnieuw ophalen'
+    }
+
+    It 'het KIEZEN van het tabblad Baseline vernieuwt de tabel, maar een selectie in DgBaseline niet nogmaals' {
+        InModuleScope -ModuleName Spoor { $script:SpoorGui.Controls.TabHoofd.SelectedItem = $script:SpoorGui.Controls.TabBaseline }
+        @($script:Controls.DgBaseline.ItemsSource).Count | Should -Be 2
+
+        Mock -ModuleName Spoor -CommandName Get-Content
+        $script:Controls.DgBaseline.SelectedIndex = 0
+        Should -Invoke -ModuleName Spoor -CommandName Get-Content -Times 0 -Because 'een selectie BINNENIN het tabblad mag Update-SpoorGuiBaselineTab niet opnieuw aanroepen'
+    }
+
+    It 'Update-SpoorGuiRunList bewaart de gekozen run bij een vernieuwing' {
+        # REGRESSIETEST voor punt 1: elke vernieuwing van LstRuns verving ItemsSource, waardoor
+        # de gekozen run verloren ging en de bevindingentabel leeg bleef ("Rapport openen" zei
+        # dan "Kies eerst een run").
+        $collectionsPad = Join-Path -Path $script:OutputPath -ChildPath 'Collections'
+        New-Item -ItemType Directory -Path (Join-Path -Path $collectionsPad -ChildPath '20260101-000000_aaa') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path -Path $collectionsPad -ChildPath '20260102-000000_bbb') -Force | Out-Null
+
+        InModuleScope -ModuleName Spoor { Update-SpoorGuiRunList }
+        $script:Controls.LstRuns.SelectedItem = '20260101-000000_aaa'
+
+        InModuleScope -ModuleName Spoor { Update-SpoorGuiRunList }
+        $script:Controls.LstRuns.SelectedItem | Should -Be '20260101-000000_aaa'
+    }
 }

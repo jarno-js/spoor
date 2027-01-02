@@ -84,4 +84,37 @@ Describe 'SpoorConsole.xaml' -Tag 'Gui' -Skip:(-not $script:KanWpf) {
             $script:Venster.FindName($Naam) | Should -Not -BeNullOrEmpty
         }
     }
+
+    Context 'TxtFindingsEmpty blijft altijd zichtbaar (punt 1)' {
+        BeforeAll {
+            $xamlTekst = Get-Content -LiteralPath $script:XamlPath -Raw
+            [xml]$xamlXml = $xamlTekst
+            $reader = [System.Xml.XmlNodeReader]::new($xamlXml)
+            $script:Venster = [System.Windows.Markup.XamlReader]::Load($reader)
+        }
+
+        It 'staat in een Grid-rij met Height="Auto" (niet langer onder een DataGrid met vaste Height in een StackPanel)' {
+            # REGRESSIETEST: met een StackPanel en een DataGrid met een VASTE Height="340" viel
+            # TxtFindingsEmpty (erna) buiten beeld zodra het venster niet hoog genoeg was - een
+            # StackPanel-kind krijgt altijd zijn natuurlijke hoogte, ongeacht de beschikbare
+            # ruimte. Een Grid-rij met Height="Auto" blijft daarentegen ALTIJD haar volledige,
+            # natuurlijke hoogte behouden, ongeacht hoeveel ruimte de andere rijen ("*") krijgen.
+            $txtFindingsEmpty = $script:Venster.FindName('TxtFindingsEmpty')
+            $ouder = [System.Windows.Media.VisualTreeHelper]::GetParent($txtFindingsEmpty)
+            $ouder | Should -BeOfType ([System.Windows.Controls.Grid])
+            $ouder.GetType().Name | Should -Not -Be 'StackPanel'
+
+            $rijIndex = [System.Windows.Controls.Grid]::GetRow($txtFindingsEmpty)
+            $ouder.RowDefinitions[$rijIndex].Height.GridUnitType | Should -Be ([System.Windows.GridUnitType]::Auto)
+        }
+
+        It 'DgFindings zit in dezelfde Grid, op een andere rij dan TxtFindingsEmpty' {
+            $dgFindings = $script:Venster.FindName('DgFindings')
+            $txtFindingsEmpty = $script:Venster.FindName('TxtFindingsEmpty')
+            $ouderDg = [System.Windows.Media.VisualTreeHelper]::GetParent($dgFindings)
+            $ouderTxt = [System.Windows.Media.VisualTreeHelper]::GetParent($txtFindingsEmpty)
+            [object]::ReferenceEquals($ouderDg, $ouderTxt) | Should -Be $true
+            [System.Windows.Controls.Grid]::GetRow($dgFindings) | Should -Not -Be ([System.Windows.Controls.Grid]::GetRow($txtFindingsEmpty))
+        }
+    }
 }

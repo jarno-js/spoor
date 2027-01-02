@@ -6,6 +6,11 @@
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Leest enkel bestaande run-mappen en vult de GUI, wijzigt niets op het systeem.')]
     param()
     $c = $script:SpoorGui.Controls
+    # Bewaren EN herstellen: zonder dit verliest een vernieuwing (nu via TabControl.
+    # SelectionChanged, zie Initialize-SpoorGuiTabSwitching in Gui.Window.ps1, telkens het
+    # tabblad Bevindingen opnieuw gekozen wordt) de gekozen run, en blijft de
+    # bevindingentabel leeg tot de gebruiker opnieuw klikt.
+    $huidigeSelectie = [string]$c.LstRuns.SelectedItem
     $collectionsPad = Join-Path -Path $script:SpoorGui.Config.Output.Path -ChildPath 'Collections'
     $runs = @()
     if (Test-Path -LiteralPath $collectionsPad -PathType Container) {
@@ -15,6 +20,9 @@
     }
     $c.LstRuns.ItemsSource = $runs
     $c.TxtRunsEmpty.Visibility = if ($runs.Count -gt 0) { 'Collapsed' } else { 'Visible' }
+    if ($huidigeSelectie -and $runs -contains $huidigeSelectie) {
+        $c.LstRuns.SelectedItem = $huidigeSelectie
+    }
 }
 
 function Update-SpoorGuiFindingList {
@@ -64,7 +72,6 @@ function Initialize-SpoorGuiBevindingenTab {
     $c = $script:SpoorGui.Controls
 
     $c.BtnRefreshRuns.Add_Click({ Update-SpoorGuiRunList })
-    $c.TabBevindingen.Add_GotFocus({ Update-SpoorGuiRunList })
     $c.LstRuns.Add_SelectionChanged({
             $c = $script:SpoorGui.Controls
             Update-SpoorGuiFindingList -RunName ([string]$c.LstRuns.SelectedItem)

@@ -38,7 +38,6 @@ function Initialize-SpoorGuiQuarantaineTab {
     $c = $script:SpoorGui.Controls
 
     $c.BtnRefreshContainment.Add_Click({ Update-SpoorGuiContainment })
-    $c.TabQuarantaine.Add_GotFocus({ Update-SpoorGuiContainment })
 
     $c.BtnIsolate.Add_Click({
             $c = $script:SpoorGui.Controls

@@ -68,7 +68,6 @@ function Initialize-SpoorGuiNetworkTab {
     $c = $script:SpoorGui.Controls
 
     Update-SpoorGuiNetworkTab
-    $c.TabNetwerk.Add_GotFocus({ Update-SpoorGuiNetworkTab })
 
     $c.BtnChangeManagementIp.Add_Click({
             $config = $script:SpoorGui.Config

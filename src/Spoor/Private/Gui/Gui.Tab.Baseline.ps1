@@ -34,7 +34,6 @@ function Initialize-SpoorGuiBaselineTab {
     $c = $script:SpoorGui.Controls
 
     $c.BtnRefreshBaseline.Add_Click({ Update-SpoorGuiBaselineTab })
-    $c.TabBaseline.Add_GotFocus({ Update-SpoorGuiBaselineTab })
 
     $c.BtnTakeBaseline.Add_Click({
             $computers = Get-SpoorGuiSelectedComputerName

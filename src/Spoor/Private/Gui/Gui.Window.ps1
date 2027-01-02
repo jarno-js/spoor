@@ -91,6 +91,7 @@
         VaultPassword = $null
         CurrentAction = $null  # het PowerShell-object van de lopende achtergrondactie (voor Annuleren)
         SelectedRun   = $null
+        CollectionProgressItems = $null  # ObservableCollection voor de live voortgangstabel bij Verzamelen (zie Gui.Tab.Verzamelen.ps1)
         ActionButtons = @(
             $c.BtnCheckAll, $c.BtnChangeConfig, $c.BtnChangeManagementIp, $c.BtnReOnboard,
             $c.BtnRefreshLogging, $c.BtnEnableLogging, $c.BtnDisableLogging,
@@ -120,9 +121,50 @@
     Initialize-SpoorGuiBevindingenTab
     Initialize-SpoorGuiQuarantaineTab
     Initialize-SpoorGuiBeheerTab
+    Initialize-SpoorGuiTabSwitching
 
     Update-SpoorGuiRunList
     Write-SpoorGuiLog -Message "Spoor-beheerconsole gestart met configuratie '$ConfigPath'."
 
     return $venster
+}
+
+function Initialize-SpoorGuiTabSwitching {
+    <#
+    .SYNOPSIS
+        Vernieuwt het net gekozen tabblad, ÉÉN keer, via TabControl.SelectionChanged.
+
+    .DESCRIPTION
+        GEEN TabItem.GotFocus meer (zoals Baseline/Bevindingen/Netwerk/Quarantaine vroeger
+        elk apart deden): GotFocus is een routed event dat ook OPBORRELT zodra een KIND-element
+        binnen het tabblad de focus krijgt - niet enkel wanneer het tabblad zelf voor het eerst
+        getoond wordt. Daardoor vernieuwde bv. elke klik op een run in LstRuns (Bevindingen) de
+        HELE runlijst opnieuw (met verlies van de gekozen selectie, en een lege
+        bevindingentabel), en startte elke klik in het Reden-veld (Quarantaine) een nieuwe
+        Get-SpoorContainmentStatus-aanroep.
+
+        TabControl.SelectionChanged bubbelt EVENZEER op (een ListBox/DataGrid/ComboBox ergens
+        binnenin een tabblad roept ook zelf een SelectionChanged-gebeurtenis op, die verder naar
+        boven bubbelt tot aan de TabControl) - vandaar de controle op
+        $Gebeurtenis.OriginalSource: enkel reageren als de TabControl ZELF de bron is van de
+        gebeurtenis, niet een kind-element dat toevallig ook een SelectionChanged opborrelt.
+    #>
+    param()
+    $c = $script:SpoorGui.Controls
+    $c.TabHoofd.Add_SelectionChanged({
+            # GEEN $EventArgs als parameternaam: dat is een automatische PowerShell-variabele
+            # (PSScriptAnalyzer: PSAvoidAssignmentToAutomaticVariable), toevallig aanschrijven
+            # zou onbedoelde neveneffecten kunnen geven.
+            param($Afzender, $Gebeurtenis)
+            if (-not [object]::ReferenceEquals($Gebeurtenis.OriginalSource, $Afzender)) {
+                return
+            }
+            $c = $script:SpoorGui.Controls
+            switch ($Afzender.SelectedItem) {
+                $c.TabNetwerk { Update-SpoorGuiNetworkTab }
+                $c.TabBaseline { Update-SpoorGuiBaselineTab }
+                $c.TabBevindingen { Update-SpoorGuiRunList }
+                $c.TabQuarantaine { Update-SpoorGuiContainment }
+            }
+        })
 }

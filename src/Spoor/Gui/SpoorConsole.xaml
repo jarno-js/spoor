@@ -306,9 +306,19 @@
                         <Button x:Name="BtnOpenRunFolder" Content="Map openen" HorizontalAlignment="Stretch" />
                     </StackPanel>
 
-                    <StackPanel Grid.Column="1" Grid.Row="0">
-                        <TextBlock Text="Bevindingen van de gekozen run" Style="{StaticResource Kop}" />
-                        <DataGrid x:Name="DgFindings" Height="340">
+                    <!-- Grid (geen StackPanel) met DgFindings op "*": een StackPanel zou zijn kinderen
+                         op hun natuurlijke hoogte tekenen, dus met een vast Height="340" DataGrid viel
+                         TxtFindingsEmpty (erna) buiten beeld zodra het venster niet hoog genoeg was.
+                         Met een Grid krijgt DgFindings gewoon de resterende ruimte en blijft
+                         TxtFindingsEmpty (Auto) altijd volledig zichtbaar. -->
+                    <Grid Grid.Column="1" Grid.Row="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Bevindingen van de gekozen run" Style="{StaticResource Kop}" />
+                        <DataGrid Grid.Row="1" x:Name="DgFindings" MinHeight="120">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="Ernst" Width="110">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -326,8 +336,8 @@
                                 <DataGridTextColumn Header="ATT&amp;CK" Binding="{Binding MitreAttack}" Width="140" />
                             </DataGrid.Columns>
                         </DataGrid>
-                        <TextBlock x:Name="TxtFindingsEmpty" Text="Geen bevindingen in deze run (of nog geen run gekozen)." Style="{StaticResource LegeToestand}" />
-                    </StackPanel>
+                        <TextBlock Grid.Row="2" x:Name="TxtFindingsEmpty" Text="Geen bevindingen in deze run (of nog geen run gekozen)." Style="{StaticResource LegeToestand}" />
+                    </Grid>
 
                     <Border Grid.Column="1" Grid.Row="1" Background="White" BorderBrush="#DDDDDD" BorderThickness="1" Padding="10" Margin="0,8,0,0">
                         <StackPanel>
